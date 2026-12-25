@@ -1,14 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -Eeuo pipefail
 
-GITLAB_URL="git@gitlab.com:c4hwdp-group/rdza-rust-packet-manager.git"
-GITHUB_URL="git@github.com:ArmaniJRK/RDZA-manager.git"
-
-GITLAB_REMOTE="gitlab"
-GITHUB_REMOTE="github"
-
-# Gałąź GitHub używana przez istniejący PR #2
-GITHUB_PR_BRANCH="sync/gitlab-rdza-tor"
+GITLAB="gitlab"
+GITHUB="github"
+PR_BRANCH="sync/gitlab-rdza-tor"
 
 die() {
     echo "[ERROR] $*" >&2
@@ -19,99 +14,85 @@ info() {
     echo "[RDZA-SYNC] $*"
 }
 
-command -v git >/dev/null || die "Brak Git."
-
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" \
-    || die "Uruchom skrypt wewnątrz repozytorium."
-
+ROOT="$(git rev-parse --show-toplevel)" || die "Nie jesteś w repozytorium."
 cd "$ROOT"
 
-BRANCH="$(git branch --show-current)"
-[ -n "$BRANCH" ] || die "Detached HEAD — przełącz się na gałąź."
+[[ -z "$(git status --porcelain)" ]] || die "Najpierw zapisz lub schowaj zmiany."
 
-if [ -n "$(git status --porcelain)" ]; then
-    die "Masz niezapisane zmiany. Zrób commit albo stash."
-fi
+# Sprawdzenie remote
+git remote get-url "$GITLAB" >/dev/null || die "Brak remote GitLab."
+git remote get-url "$GITHUB" >/dev/null || die "Brak remote GitHub."
 
-# Ustawienie zdalnych repozytoriów.
-if git remote get-url "$GITLAB_REMOTE" >/dev/null 2>&1; then
-    git remote set-url "$GITLAB_REMOTE" "$GITLAB_URL"
-else
-    git remote add "$GITLAB_REMOTE" "$GITLAB_URL"
-fi
+# Pobieranie prawdziwych gałęzi
+info "Pobieranie GitLaba..."
+git fetch "$GITLAB" '+refs/heads/*:refs/remotes/gitlab/*'
 
-if git remote get-url "$GITHUB_REMOTE" >/dev/null 2>&1; then
-    git remote set-url "$GITHUB_REMOTE" "$GITHUB_URL"
-else
-    git remote add "$GITHUB_REMOTE" "$GITHUB_URL"
-fi
+info "Pobieranie GitHuba..."
+git fetch "$GITHUB" '+refs/heads/*:refs/remotes/github/*'
 
-info "Lokalna gałąź: $BRANCH"
-info "Wysyłam lokalne zmiany do GitLaba..."
+# Kopia bezpieczeństwa
+BACKUP="$HOME/rdza-backup-$(date +%Y%m%d-%H%M%S).bundle"
+git bundle create "$BACKUP" --all
+git bundle verify "$BACKUP"
 
-git push "$GITLAB_REMOTE" \
-    "HEAD:refs/heads/$BRANCH"
+info "Backup: $BACKUP"
 
-info "Pobieram aktualny stan GitLaba..."
-git fetch --prune "$GITLAB_REMOTE" \
-    "+refs/heads/*:refs/remotes/$GITLAB_REMOTE/*"
+# Raport gałęzi
+echo
+echo "=== GITLAB ==="
+git ls-remote --heads "$GITLAB"
 
-git fetch "$GITLAB_REMOTE" --tags
+echo
+echo "=== GITHUB ==="
+git ls-remote --heads "$GITHUB"
 
-info "Synchronizuję gałęzie GitLab -> GitHub..."
+echo
+echo "=== ROZBIEŻNOŚĆ MAIN ==="
+git rev-list --left-right --count \
+    "refs/remotes/$GITLAB/main...refs/remotes/$GITHUB/main"
+
+# Bezpieczne aktualizowanie wyłącznie fast-forward
+push_branch() {
+    local branch="$1"
+    local source="refs/remotes/$GITLAB/$branch"
+    local target="refs/heads/$branch"
+
+    git show-ref --verify --quiet "$source" || return 0
+
+    if git show-ref --verify --quiet "refs/remotes/$GITHUB/$branch"; then
+        if ! git merge-base --is-ancestor \
+            "refs/remotes/$GITHUB/$branch" "$source"; then
+            echo "[WARN] Rozbieżna historia: $branch — pomijam."
+            return 1
+        fi
+    fi
+
+    git push "$GITHUB" "$source:$target"
+}
+
+info "Synchronizacja wspólnych i nowych gałęzi GitLaba..."
 
 FAILED=0
 
-while IFS= read -r REF; do
-    NAME="${REF#refs/remotes/$GITLAB_REMOTE/}"
-
-    [ "$NAME" = "HEAD" ] && continue
-
-    info "Gałąź: $NAME"
-
-    if git push "$GITHUB_REMOTE" \
-        "$REF:refs/heads/$NAME"; then
-        info "OK: $NAME"
-    else
-        echo "[WARN] Nie zsynchronizowano $NAME."
-        echo "       Możliwa rozbieżna historia."
-        FAILED=1
-    fi
+while IFS= read -r branch; do
+    [[ -z "$branch" || "$branch" == "HEAD" ]] && continue
+    push_branch "$branch" || FAILED=1
 done < <(
     git for-each-ref \
-        --format='%(refname)' \
-        "refs/remotes/$GITLAB_REMOTE/"
+      --format='%(refname:strip=3)' \
+      "refs/remotes/$GITLAB/"
 )
 
-info "Aktualizuję gałąź PR #2..."
-
-if git show-ref --verify --quiet \
-    "refs/remotes/$GITLAB_REMOTE/$BRANCH"; then
-
-    if git push "$GITHUB_REMOTE" \
-        "refs/remotes/$GITLAB_REMOTE/$BRANCH:refs/heads/$GITHUB_PR_BRANCH"; then
-        info "Gałąź PR zaktualizowana."
-    else
-        echo "[WARN] Gałąź PR #2 ma rozbieżną historię."
-        echo "       Nie wykonano force push."
-        FAILED=1
-    fi
-fi
-
-info "Synchronizuję tagi..."
-git push "$GITHUB_REMOTE" --tags
-
-info "Weryfikuję stan zdalnych repozytoriów..."
-git fetch "$GITHUB_REMOTE" --prune
+# Tagów nie nadpisujemy
+info "Wysyłanie brakujących tagów..."
+git push "$GITHUB" --tags
 
 echo
-git remote -v
-echo
-
-if [ "$FAILED" -ne 0 ]; then
+if [[ "$FAILED" -ne 0 ]]; then
     echo "[WARN] Synchronizacja częściowa."
-    echo "Sprawdź ostrzeżenia o rozbieżnych gałęziach."
+    echo "Rozbieżne gałęzie wymagają ręcznego uzgodnienia."
     exit 2
 fi
 
-info "Synchronizacja zakończona."
+info "Synchronizacja fast-forward zakończona."
+echo "Gałęzie GitHuba nieobecne na GitLabie pozostają nietknięte."

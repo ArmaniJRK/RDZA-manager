@@ -1,93 +1,180 @@
-# RDZA - Menadżer Pakietów w Rust
+# COLA — menedżer pakietów i aplikacji
 
+[English](README.en.md)
 
+COLA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C i natywne binaria.
 
-## Getting started
+## Budowanie i testy
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.com/c4hwdp-group/rdza-rust-packet-manager.git
-git branch -M main
-git push -uf origin main
+```sh
+cargo test
+cargo build --release
 ```
 
-## Integrate with your tools
+## Interfejs interaktywny
 
-* [Set up project integrations](https://gitlab.com/c4hwdp-group/rdza-rust-packet-manager/-/settings/integrations)
+Uruchom `cola tui` (alias `cola ui`), aby otworzyć terminalowy menedżer pakietów w stylu aptitude. Obsługuje przeglądanie rejestru i pakietów lokalnych, filtrowanie, odświeżanie, instalowanie oraz usuwanie z potwierdzeniem.
 
-## Collaborate with your team
+Skróty: `↑/↓` lub `j/k` — wybór, `/` — wyszukiwanie, `Tab` — wszystkie/zainstalowane, `i` — instalacja, `d` — usuwanie, `R` — odświeżenie, `q` — wyjście.
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## Polecenia menedżera pakietów COLA
 
-## Test and Deploy
+```sh
+cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>
+cola remove <PAKIET>          # alias: uninstall
+cola update [PAKIET]           # alias: upgrade; bez nazwy aktualizuje wszystkie
+cola search <TEKST>
+cola info <PAKIET>             # alias: show
+cola list                      # alias: ls
+cola refresh                   # pobierz aktualne metadane rejestru
+cola plan <PAKIET[@WERSJA]>     # sprawdź zależności i wymagania przed instalacją
+cola repo list|add|remove       # zarządzanie wieloma rejestrami
+cola key list|add|remove        # klucze zaufanych podpisów
+cola profile list|show|install <FILE>
+cola doctor                     # diagnostyka środowiska
+cola lock                       # zapisz graf zależności do rdza.lock
+cola sync                       # instaluj dokładne wersje z rdza.lock
+cola history                    # historia transakcji
+cola download <PAKIET[@WERSJA]>
+cola outdated
+cola check
+cola freeze
+cola cache list
+cola cache clean
+cola run <APLIKACJA> [ARGUMENTY...]
+cola registry
+```
 
-Use the built-in continuous integration in GitLab.
+download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja. lock rozwiązuje zależności bieżącego projektu i zapisuje dokładne wersje do rdza.lock.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+## Profile pakietów
 
-***
+Pliki profili TOML mogą definiować zestawy pakietów:
 
-# Editing this README
+```toml
+name = "rust-dev"
+description = "Rust development tools"
+packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
+```
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Użyj `cola profile list`, `cola profile show profiles/rust-dev.toml` albo `cola profile install profiles/rust-dev.toml`. Cały profil przechodzi preflight i jest instalowany jako jedna transakcja.
 
-## Suggestions for a good README
+## Wymagania systemowe i instalacja transakcyjna
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Manifest pakietu może deklarować wymagania hosta:
 
-## Name
-Choose a self-explaining name for your project.
+```toml
+[requirements]
+tools = ["git", "cargo"]
+runtimes = ["python3"]
+libraries = ["openssl", "zlib"]
+```
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Przed instalacją COLA sprawdza dostępność programów w `PATH`, biblioteki przez `pkg-config`, pobiera i weryfikuje SHA-256 archiwów oraz rozwiązuje zależności rekurencyjnie. Wypisuje plan instalacji zależności w kolejności od najgłębszych. W TUI plan wymaga potwierdzenia. W razie błędu instalacji transakcja usuwa nowe pakiety, pozostawiając wcześniejszy stan.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+`cola remove` blokuje usuwanie pakietu, jeśli inny zainstalowany pakiet go wymaga. `cola doctor` sprawdza środowisko i spójność instalacji. `cola lock` eksportuje migawkę zainstalowanych wersji do `rdza.lock`.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+## Manifest pakietu
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```toml
+[package]
+name = "my-app"
+version = "1.0.0"
+description = "Example app"
+kind = "application" # library | application | plugin | runtime
+language = "rust"     # rust | python | node | kotlin | c | native
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+[application]
+bin = "my-app"
+# dla aplikacji skryptowych: runtime = "python3", entrypoint = "src/main.py"
+# dla binariów native: target = "aarch64-linux-android", entrypoint = "bin/my-app"
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+[dependencies]
+some-library = "^1.2"
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Aplikacje inne niż Rust muszą jawnie deklarować runtime i entrypoint. Pakiety native muszą deklarować dokładny target.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## Rejestr zdalny
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Domyślny indeks: `registry/index.json`. Można go nadpisać przez zmienną `RDZA_REGISTRY` albo `~/.rdza/config.toml`.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+Każde wydanie w indeksie zawiera nazwę, wersję semver, URL archiwum i SHA-256. Suma jest sprawdzana przed ekstrakcją. Archiwa zawierają `rdza.toml`; zależności są rozwiązywane rekurencyjnie, a cykle wykrywane.
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+## Biblioteki menedżera
 
-## License
-For open source projects, say how it is licensed.
+Zależności Rust są deklarowane w `Cargo.toml`:
+- `reqwest` — pobieranie indeksu i paczek HTTPS (rustls).
+- `serde`, `serde_json`, `toml` — manifesty i indeks.
+- `semver` — wersje i zakresy zależności.
+- `flate2`, `tar` — archiwa `.tar.gz`.
+- `sha2` — weryfikacja SHA-256.
+- `tempfile` — izolowane katalogi w testach.
+- `crossterm` — obsługa klawiatury, kolorów i trybu terminalowego dla COLA TUI.
+- `base64`, `ed25519-dalek` — klucze zaufane i weryfikacja podpisów indeksu Ed25519.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+## Backend budowania OdRdza
+
+OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.rdza opisuje wymagane narzędzia, biblioteki systemowe oraz sekwencje poleceń build/clean. Backend można wybrać automatycznie przez obecność pliku albo jawnie: `cola build --system odrdza`.
+
+Przykład: sekcje `[dependencies]`, `[build]` i `[clean]` w pliku OdRdza.rdza. Narzędzia są sprawdzane w PATH; biblioteki natywne są sprawdzane przez pkg-config. Sekcja dependencies.steps uruchamia pobieranie zależności przez natywne menedżery, np. cargo fetch, npm ci lub pip. OdRdza uruchamia programy bez powłoki, z osobnymi argumentami. Nie instaluje systemowych pakietów automatycznie — należy je zainstalować menedżerem pakietów danej platformy.
+
+## Podpisy rejestrów
+
+COLA obsługuje podpisy indeksu Ed25519. Dodaj zaufany klucz publiczny (32 bajty zakodowane Base64):
+
+```sh
+cola key add rdza-main <BASE64_PUBLIC_KEY>
+```
+
+W `~/.rdza/config.toml` ustaw:
+
+```toml
+require_signatures = true
+```
+
+Indeks podpisany zawiera pole `signature` z `key_id` i `signature`. Podpis jest liczony z kanonicznego JSON tablicy `packages` wygenerowanego przez `serde_json::to_vec(packages)`. Bez wymuszenia podpisów indeksy bez podpisu są akceptowane z ostrzeżeniem; dla produkcyjnego użycia włącz `require_signatures`.
+
+## Transport Tor
+
+COLA może kierować pobieranie indeksów i archiwów przez lokalny proxy Tor SOCKS5 z zdalnym rozwiązywaniem DNS:
+
+```sh
+cola transport-tor on
+cola transport-tor on socks5h://127.0.0.1:9050
+cola transport-tor status
+cola transport-tor test
+cola transport-tor off
+```
+
+Wymaga działającego Tor (np. lokalny daemon na porcie 9050 lub Tor Browser na 9150). Ustawienie zapisuje się w `~/.rdza/config.toml` w sekcji `[transport]`. Można użyć `COLA_TOR_PROXY` do nadpisania proxy. COLA nie uruchamia ani nie instaluje Tor automatycznie. Weryfikacja TLS pozostaje włączona. Transport obejmuje żądania HTTP(S) wykonywane przez klienta COLA; nie tuneluje poleceń Git uruchamianych jako zewnętrzne procesy.
+
+## Bezpieczeństwo i ograniczenia
+
+COLA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `COLA_HOME` zmienia prefiks.
+
+COLA obsługuje podpisy indeksów Ed25519, lockfile z `cola sync`, transakcyjny rollback i kontrolę reverse dependencies. Podpisy wymagają zaufanych kluczy oraz `require_signatures = true` dla obowiązkowej weryfikacji. Nie ma jeszcze podpisów poszczególnych archiwów, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
+
+## Backendy budowania
+
+COLA obsługuje Cargo, CMake, Make, npm, Python, Gradle/Kotlin oraz OdRdza. OdRdza to konfigurowalny backend opisany w pliku OdRdza.rdza.
+
+```sh
+cola build                         # autodetekcja
+cola build --system odrdza
+cola odcola deps
+cola odcola configure
+cola odcola build
+cola odcola test
+cola odcola check
+cola odcola install
+cola odcola package
+cola odcola clean
+cola odcola rebuild
+```
+
+Szczegóły: docs/odrdza.md.
+
+## Szyfrowanie plików
+
+COLA ma wbudowane szyfrowanie plików w formacie age: `cola crypto encrypt PLIK` i `cola crypto decrypt PLIK.age`. Hasło jest pobierane bez wyświetlania na ekranie, pliki wyjściowe nie są nadpisywane, a na Unixie otrzymują uprawnienia `0600`. To szyfrowanie plików, niezależne od podpisywania indeksów pakietów Ed25519. Szczegóły: `docs/cola-crypto.md`.

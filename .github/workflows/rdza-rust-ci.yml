@@ -1,0 +1,194 @@
+name: COLA + OdRdza Security CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/archive-security
+      - feature/odrdza-build-backend
+      - security/hardening-core
+      - 'automation/**'
+      - automation/rdza-sync-agent-live
+  pull_request:
+    branches:
+      - main
+      - fix/archive-security
+      - feature/odrdza-build-backend
+      - automation/rdza-sync-agent
+      - automation/rdza-sync-agent-live
+  workflow_dispatch:
+    inputs:
+      nikto_target:
+        description: "Authorized HTTP/HTTPS staging target (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdza-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rust-and-odrdza:
+    name: COLA and OdRdza tests / hardened build
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-C relocation-model=pic -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,-z,noexecstack -C strip=symbols"
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format and validate Rust sources in CI workspace
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: Rust dependency vulnerability audit
+        run: |
+          cargo generate-lockfile
+          cargo tree --invert curve25519-dalek@4.1.3 || cargo tree --invert curve25519-dalek
+          cargo install cargo-audit --locked
+          cargo audit
+      - name: Static analysis
+        run: cargo clippy --all-targets -- -D warnings
+      - name: RDZA and OdRdza unit tests
+        run: cargo test --all-targets
+      - name: Hardened release build
+        run: cargo build --release
+      - name: Verify COLA CLI and OdRdza command registration
+        run: |
+          ./target/release/cola --help
+          ./target/release/cola odrdza --help
+          ./target/release/cola audit --json
+          ./target/release/cola crypto --help
+
+  chimera-linux:
+    name: Chimera Linux compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - name: Build and test in Chimera
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work chimeralinux/chimera:latest sh -ec '
+            apk update
+            apk add git rust cargo rustfmt clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
+            cargo fmt --all
+            cargo fmt --all -- --check
+            cargo test --all-targets
+            cargo build --release
+            ./target/release/cola audit --json
+          '
+
+  maltego-integration:
+    name: Maltego transform integration tests
+    needs: [rust-and-odrdza, chimera-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: integrations/maltego/requirements.txt
+      - name: Install Maltego transform SDK
+        run: python -m pip install --disable-pip-version-check -r integrations/maltego/requirements.txt
+      - name: Test COLA Maltego transforms
+        working-directory: integrations/maltego
+        run: |
+          python -m unittest -v
+          python -c "import transform; print('COLA Maltego transform loaded')"
+
+  nikto-http-scan:
+    name: Nikto scan (authorized staging target only)
+    needs: [rust-and-odrdza, chimera-linux]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.nikto_target != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COLA_NIKTO_TARGET: ${{ inputs.nikto_target }}
+    steps:
+      - name: Install Nikto
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes nikto
+      - name: Validate target
+        if: ${{ env.COLA_NIKTO_TARGET != '' }}
+        id: target
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from urllib.parse import urlsplit
+
+          raw = os.environ.get("COLA_NIKTO_TARGET", "").strip()
+          if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+              raise SystemExit("Control characters are not allowed in the target")
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("http", "https"):
+              raise SystemExit("Target must use http:// or https://")
+          if not parsed.hostname or parsed.username or parsed.password:
+              raise SystemExit("Target must contain a hostname and no embedded credentials")
+          if parsed.query or parsed.fragment:
+              raise SystemExit("Query strings and fragments are not accepted as scan targets")
+          try:
+              port = parsed.port or (443 if parsed.scheme == "https" else 80)
+          except ValueError:
+              raise SystemExit("Invalid target port")
+          if not 1 <= port <= 65535:
+              raise SystemExit("Target port is outside the valid range")
+          print(f"host={parsed.hostname}")
+          print(f"port={port}")
+          print(f"ssl={'true' if parsed.scheme == 'https' else 'false'}")
+          print(f"root={parsed.path or '/'}")
+          PY
+      - name: Run Nikto against authorized target
+        if: ${{ env.COLA_NIKTO_TARGET != '' }}
+        env:
+          NIKTO_HOST: ${{ steps.target.outputs.host }}
+          NIKTO_PORT: ${{ steps.target.outputs.port }}
+          NIKTO_SSL: ${{ steps.target.outputs.ssl }}
+          NIKTO_ROOT: ${{ steps.target.outputs.root }}
+        run: |
+          args=(-host "$NIKTO_HOST" -port "$NIKTO_PORT" -output nikto-report.json -Format json)
+          if [ "$NIKTO_SSL" = "true" ]; then args+=(-ssl); fi
+          if [ "$NIKTO_ROOT" != "/" ]; then args+=(-root "$NIKTO_ROOT"); fi
+          nikto "${args[@]}"
+      - name: Store report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikto-report
+          path: nikto-report.json
+          if-no-files-found: warn
+          retention-days: 14
