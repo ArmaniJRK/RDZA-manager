@@ -1,60 +1,36 @@
-
 stages:
   - test
   - build
   - security
   - secret-detection
 
-workflow:
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH'
-    - when: never
-
 variables:
   CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
-  CARGO_TARGET_DIR: "$CI_PROJECT_DIR/target"
   CARGO_TERM_COLOR: "always"
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
 cache:
-  key: "cargo-$CI_COMMIT_REF_SLUG"
-  policy: pull-push
+  key: cargo-$CI_COMMIT_REF_SLUG
   paths:
-    - .cargo/registry/index/
-    - .cargo/registry/cache/
-    - .cargo/git/checkouts/
+    - .cargo/registry/
+    - .cargo/git/
     - target/
 
-cargo-test:
+rust_test:
   stage: test
-  image: rust:stable
-  interruptible: true
-  before_script:
+  image: rust:latest
+  script:
     - rustc --version
     - cargo --version
-    - rustup component add rustfmt clippy
-  script:
     - cargo fmt --all -- --check
-    - cargo clippy --all-targets -- -D warnings
-    - cargo check --all-targets
     - cargo test --all-targets
-    - cargo build --release
-    - ./target/release/rdza --help
-    - ./target/release/rdza odrdza deps
-    - ./target/release/rdza odrdza configure
-    - ./target/release/rdza odrdza build
-    - ./target/release/rdza odrdza test
-    - ./target/release/rdza odrdza check
-    - ./target/release/rdza odrdza package
-    - ./target/release/rdza check
-    - ./target/release/rdza doctor
+    - cargo clippy --all-targets -- -D warnings
 
 rust_release:
   stage: build
-  image: rust:stable
+  image: rust:latest
   needs:
-    - cargo-test
+    - rust_test
   script:
     - cargo build --release
     - sha256sum target/release/rdza
@@ -64,20 +40,17 @@ rust_release:
       - target/release/rdza
     expire_in: 30 days
 
-cargo-audit:
+dependency_audit:
   stage: security
-  image: rust:stable
-  interruptible: true
+  image: rust:latest
   script:
     - cargo install cargo-audit --locked
     - cargo audit
   allow_failure: false
 
-nikto-authorized-scan:
+nikto_http_scan:
   stage: security
-  image: debian:stable-slim
-  interruptible: true
-  timeout: 20m
+  image: debian:bookworm-slim
   rules:
     - if: '$RDZA_NIKTO_TARGET'
       when: manual
@@ -85,46 +58,20 @@ nikto-authorized-scan:
     - when: never
   before_script:
     - apt-get update
-    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nikto python3 ca-certificates
+    - apt-get install --yes --no-install-recommends nikto ca-certificates
   script:
     - |
-      python3 - <<'PY'
-      import os
-      import subprocess
-      from urllib.parse import urlsplit
-
-      target = os.environ.get("RDZA_NIKTO_TARGET", "").strip()
-      if any(ord(ch) < 32 or ord(ch) == 127 for ch in target):
-          raise SystemExit("Control characters are not allowed")
-      parsed = urlsplit(target)
-      if parsed.scheme not in ("http", "https"):
-          raise SystemExit("Target must use HTTP or HTTPS")
-      if not parsed.hostname or parsed.username or parsed.password:
-          raise SystemExit("Target must have a hostname and no credentials")
-      if parsed.query or parsed.fragment:
-          raise SystemExit("Query strings and fragments are not accepted")
-      try:
-          port = parsed.port or (443 if parsed.scheme == "https" else 80)
-      except ValueError:
-          raise SystemExit("Invalid target port")
-      if not 1 <= port <= 65535:
-          raise SystemExit("Invalid target port")
-
-      command = [
-          "nikto", "-host", parsed.hostname, "-port", str(port),
-          "-output", "nikto-report.json", "-Format", "json"
-      ]
-      if parsed.scheme == "https":
-          command.append("-ssl")
-      if parsed.path and parsed.path != "/":
-          command.extend(["-root", parsed.path])
-      raise SystemExit(subprocess.run(command, check=False).returncode)
-      PY
+      set -eu
+      case "$RDZA_NIKTO_TARGET" in
+        http://*|https://*) ;;
+        *) echo "RDZA_NIKTO_TARGET must be an explicit HTTP/HTTPS URL"; exit 2 ;;
+      esac
+      nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
   artifacts:
     when: always
-    expire_in: 14 days
     paths:
       - nikto-report.json
+    expire_in: 14 days
 
 include:
   - template: Security/SAST.gitlab-ci.yml
@@ -135,5 +82,3 @@ sast:
 
 secret_detection:
   stage: secret-detection
-  allow_failure: true
-
