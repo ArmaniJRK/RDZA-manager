@@ -1,6 +1,10 @@
 //! Minimal Polish/English CLI translations.
 pub fn language() -> &'static str {
-    match std::env::var("RDZA_LANG").unwrap_or_else(|_| "en".into()).to_ascii_lowercase().as_str() {
+    match std::env::var("RDZA_LANG")
+        .unwrap_or_else(|_| "en".into())
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "pl" => "pl",
         _ => "en",
     }

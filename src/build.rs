@@ -1,22 +1,48 @@
-use std::{env, fs, path::{Path, PathBuf}, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Backend { OdRdza, Cargo, Cmake, Make, Node, Python, Gradle }
+enum Backend {
+    OdRdza,
+    Cargo,
+    Cmake,
+    Make,
+    Node,
+    Python,
+    Gradle,
+}
 
 impl Backend {
     fn name(self) -> &'static str {
-        match self { Self::OdRdza => "odrdza", Self::Cargo => "cargo", Self::Cmake => "cmake", Self::Make => "make", Self::Node => "npm", Self::Python => "python", Self::Gradle => "gradle" }
+        match self {
+            Self::OdRdza => "odrdza",
+            Self::Cargo => "cargo",
+            Self::Cmake => "cmake",
+            Self::Make => "make",
+            Self::Node => "npm",
+            Self::Python => "python",
+            Self::Gradle => "gradle",
+        }
     }
 }
 
 fn configured_backend(root: &Path) -> Option<String> {
     let manifest = fs::read_to_string(root.join("rdza.toml")).ok()?;
     let value: toml::Value = toml::from_str(&manifest).ok()?;
-    value.get("build")?.get("system")?.as_str().map(str::to_owned)
+    value
+        .get("build")?
+        .get("system")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, String> {
-    let choice = requested.map(str::to_owned).or_else(|| configured_backend(root));
+    let choice = requested
+        .map(str::to_owned)
+        .or_else(|| configured_backend(root));
     if let Some(name) = choice {
         return match name.as_str() {
             "auto" => detect_backend(root, None),
@@ -30,21 +56,56 @@ fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, Strin
             other => Err(format!("unknown build system '{other}' (supported: auto, odrdza, cargo, cmake, make, npm, python, gradle)")),
         };
     }
-    if root.join("OdRdza.rdza").is_file() { return Ok(Backend::OdRdza); }
-    if root.join("Cargo.toml").is_file() { return Ok(Backend::Cargo); }
-    if root.join("CMakeLists.txt").is_file() { return Ok(Backend::Cmake); }
-    if root.join("Makefile").is_file() || root.join("makefile").is_file() || root.join("GNUmakefile").is_file() { return Ok(Backend::Make); }
-    if root.join("package.json").is_file() { return Ok(Backend::Node); }
-    if root.join("settings.gradle").is_file() || root.join("settings.gradle.kts").is_file() || root.join("build.gradle").is_file() || root.join("build.gradle.kts").is_file() || root.join("gradlew").is_file() { return Ok(Backend::Gradle); }
-    if root.join("pyproject.toml").is_file() || root.join("setup.py").is_file() || root.join("requirements.txt").is_file() { return Ok(Backend::Python); }
-    Err("cannot detect build system; add [build] system = \"...\" to rdza.toml or pass --system".into())
+    if root.join("OdRdza.rdza").is_file() {
+        return Ok(Backend::OdRdza);
+    }
+    if root.join("Cargo.toml").is_file() {
+        return Ok(Backend::Cargo);
+    }
+    if root.join("CMakeLists.txt").is_file() {
+        return Ok(Backend::Cmake);
+    }
+    if root.join("Makefile").is_file()
+        || root.join("makefile").is_file()
+        || root.join("GNUmakefile").is_file()
+    {
+        return Ok(Backend::Make);
+    }
+    if root.join("package.json").is_file() {
+        return Ok(Backend::Node);
+    }
+    if root.join("settings.gradle").is_file()
+        || root.join("settings.gradle.kts").is_file()
+        || root.join("build.gradle").is_file()
+        || root.join("build.gradle.kts").is_file()
+        || root.join("gradlew").is_file()
+    {
+        return Ok(Backend::Gradle);
+    }
+    if root.join("pyproject.toml").is_file()
+        || root.join("setup.py").is_file()
+        || root.join("requirements.txt").is_file()
+    {
+        return Ok(Backend::Python);
+    }
+    Err(
+        "cannot detect build system; add [build] system = \"...\" to rdza.toml or pass --system"
+            .into(),
+    )
 }
 
 fn execute(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
     eprintln!("rdza-build: {} {}", program, args.join(" "));
-    let status = Command::new(program).args(args).current_dir(cwd).status()
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .status()
         .map_err(|e| format!("cannot start {program}: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("{program} failed with {status}")) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} failed with {status}"))
+    }
 }
 
 fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), String> {
@@ -57,8 +118,23 @@ fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), Str
         }
         Backend::Cmake => {
             let dir = root.join("build");
-            execute("cmake", &["-S".into(), ".".into(), "-B".into(), "build".into(), "-DCMAKE_BUILD_TYPE=Release".into()], root)?;
-            let mut args = vec!["--build".into(), dir.to_string_lossy().into_owned(), "--config".into(), "Release".into()];
+            execute(
+                "cmake",
+                &[
+                    "-S".into(),
+                    ".".into(),
+                    "-B".into(),
+                    "build".into(),
+                    "-DCMAKE_BUILD_TYPE=Release".into(),
+                ],
+                root,
+            )?;
+            let mut args = vec![
+                "--build".into(),
+                dir.to_string_lossy().into_owned(),
+                "--config".into(),
+                "Release".into(),
+            ];
             args.extend_from_slice(extra);
             execute("cmake", &args, root)
         }
@@ -69,7 +145,10 @@ fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), Str
         }
         Backend::Node => {
             let mut args = vec!["run".into(), "build".into()];
-            if !extra.is_empty() { args.push("--".into()); args.extend_from_slice(extra); }
+            if !extra.is_empty() {
+                args.push("--".into());
+                args.extend_from_slice(extra);
+            }
             execute("npm", &args, root)
         }
         Backend::Python => {
@@ -78,12 +157,20 @@ fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), Str
                 args.extend_from_slice(extra);
                 execute("python", &args, root)
             } else {
-                execute("python", &["-m".into(), "compileall".into(), ".".into()], root)
+                execute(
+                    "python",
+                    &["-m".into(), "compileall".into(), ".".into()],
+                    root,
+                )
             }
         }
         Backend::Gradle => {
             let wrapper = root.join("gradlew");
-            let program = if wrapper.is_file() { "./gradlew" } else { "gradle" };
+            let program = if wrapper.is_file() {
+                "./gradlew"
+            } else {
+                "gradle"
+            };
             let mut args = vec!["build".into()];
             args.extend_from_slice(extra);
             execute(program, &args, root)
@@ -97,13 +184,29 @@ fn clean_with(backend: Backend, root: &Path) -> Result<(), String> {
         Backend::Cargo => execute("cargo", &["clean".into()], root),
         Backend::Cmake => {
             let build_dir = root.join("build");
-            if build_dir.exists() { execute("cmake", &["--build".into(), "build".into(), "--target".into(), "clean".into()], root) } else { Ok(()) }
+            if build_dir.exists() {
+                execute(
+                    "cmake",
+                    &[
+                        "--build".into(),
+                        "build".into(),
+                        "--target".into(),
+                        "clean".into(),
+                    ],
+                    root,
+                )
+            } else {
+                Ok(())
+            }
         }
         Backend::Make => execute("make", &["clean".into()], root),
         Backend::Node => {
             for name in ["dist", "build"] {
                 let path = root.join(name);
-                if path.exists() { fs::remove_dir_all(&path).map_err(|e| format!("remove {}: {e}", path.display()))?; }
+                if path.exists() {
+                    fs::remove_dir_all(&path)
+                        .map_err(|e| format!("remove {}: {e}", path.display()))?;
+                }
             }
             Ok(())
         }
@@ -130,7 +233,15 @@ fn clean_with(backend: Backend, root: &Path) -> Result<(), String> {
         }
         Backend::Gradle => {
             let wrapper = root.join("gradlew");
-            execute(if wrapper.is_file() { "./gradlew" } else { "gradle" }, &["clean".into()], root)
+            execute(
+                if wrapper.is_file() {
+                    "./gradlew"
+                } else {
+                    "gradle"
+                },
+                &["clean".into()],
+                root,
+            )
         }
     }
 }
@@ -142,14 +253,23 @@ fn project_root(args: &[String]) -> Result<(PathBuf, Option<String>, Vec<String>
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if arg == "--system" {
-            system = Some(iter.next().ok_or("--system requires a backend name")?.clone());
+            system = Some(
+                iter.next()
+                    .ok_or("--system requires a backend name")?
+                    .clone(),
+            );
         } else if arg == "--dir" {
             root = PathBuf::from(iter.next().ok_or("--dir requires a directory")?);
         } else {
             extra.push(arg.clone());
         }
     }
-    if !root.is_dir() { return Err(format!("project directory does not exist: {}", root.display())); }
+    if !root.is_dir() {
+        return Err(format!(
+            "project directory does not exist: {}",
+            root.display()
+        ));
+    }
     Ok((root, system, extra))
 }
 
@@ -169,7 +289,10 @@ pub fn clean(args: &[String]) -> Result<(), String> {
 
 pub fn odrdza_action(args: &[String]) -> Result<(), String> {
     let action = args.first().ok_or_else(|| {
-        format!("usage: rdza odrdza <{}> [--dir DIR]", crate::odrdza::actions().join("|"))
+        format!(
+            "usage: rdza odrdza <{}> [--dir DIR]",
+            crate::odrdza::actions().join("|")
+        )
     })?;
     if action == "help" || action == "--help" || action == "-h" {
         println!("OdRdza actions: {}", crate::odrdza::actions().join(", "));
@@ -212,14 +335,21 @@ mod tests {
     fn explicit_backend_overrides_detection() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("Makefile"), "all:").unwrap();
-        assert_eq!(detect_backend(d.path(), Some("cargo")).unwrap(), Backend::Cargo);
+        assert_eq!(
+            detect_backend(d.path(), Some("cargo")).unwrap(),
+            Backend::Cargo
+        );
     }
     #[test]
     fn detects_odrdza_descriptor_before_cargo() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
-        fs::write(d.path().join("OdRdza.rdza"), r#"[build]
-steps = [{ program = "cargo" }]"#).unwrap();
+        fs::write(
+            d.path().join("OdRdza.rdza"),
+            r#"[build]
+steps = [{ program = "cargo" }]"#,
+        )
+        .unwrap();
         assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
     }
     #[test]

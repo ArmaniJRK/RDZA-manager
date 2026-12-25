@@ -20,7 +20,9 @@ struct ModuleSpec {
     required: bool,
 }
 
-fn default_version_args() -> Vec<String> { vec!["--version".into()] }
+fn default_version_args() -> Vec<String> {
+    vec!["--version".into()]
+}
 
 #[derive(Debug, Serialize)]
 struct ResultRow {
@@ -33,19 +35,71 @@ struct ResultRow {
 
 fn builtins() -> Vec<ModuleSpec> {
     vec![
-        ModuleSpec { name: "Rust/Cargo".into(), program: "cargo".into(), version_args: vec!["--version".into()], check_args: vec![], required: true },
-        ModuleSpec { name: "Git".into(), program: "git".into(), version_args: vec!["--version".into()], check_args: vec![], required: true },
-        ModuleSpec { name: "Python runtime".into(), program: "python3".into(), version_args: vec!["--version".into()], check_args: vec![], required: false },
-        ModuleSpec { name: "Chimera apk".into(), program: "apk".into(), version_args: vec!["--version".into()], check_args: vec![], required: false },
-        ModuleSpec { name: "Chimera cbuild".into(), program: "cbuild".into(), version_args: vec!["--version".into()], check_args: vec![], required: false },
-        ModuleSpec { name: "Nikto".into(), program: "nikto".into(), version_args: vec!["-Version".into()], check_args: vec![], required: false },
-        ModuleSpec { name: "Maltego Transforms SDK".into(), program: "python3".into(), version_args: vec!["-c".into(), "import importlib.metadata as m; print(m.version('maltego-transforms'))".into()], check_args: vec!["-c".into(), "import maltego.server; print('Maltego SDK import OK')".into()], required: false },
+        ModuleSpec {
+            name: "Rust/Cargo".into(),
+            program: "cargo".into(),
+            version_args: vec!["--version".into()],
+            check_args: vec![],
+            required: true,
+        },
+        ModuleSpec {
+            name: "Git".into(),
+            program: "git".into(),
+            version_args: vec!["--version".into()],
+            check_args: vec![],
+            required: true,
+        },
+        ModuleSpec {
+            name: "Python runtime".into(),
+            program: "python3".into(),
+            version_args: vec!["--version".into()],
+            check_args: vec![],
+            required: false,
+        },
+        ModuleSpec {
+            name: "Chimera apk".into(),
+            program: "apk".into(),
+            version_args: vec!["--version".into()],
+            check_args: vec![],
+            required: false,
+        },
+        ModuleSpec {
+            name: "Chimera cbuild".into(),
+            program: "cbuild".into(),
+            version_args: vec!["--version".into()],
+            check_args: vec![],
+            required: false,
+        },
+        ModuleSpec {
+            name: "Nikto".into(),
+            program: "nikto".into(),
+            version_args: vec!["-Version".into()],
+            check_args: vec![],
+            required: false,
+        },
+        ModuleSpec {
+            name: "Maltego Transforms SDK".into(),
+            program: "python3".into(),
+            version_args: vec![
+                "-c".into(),
+                "import importlib.metadata as m; print(m.version('maltego-transforms'))".into(),
+            ],
+            check_args: vec![
+                "-c".into(),
+                "import maltego.server; print('Maltego SDK import OK')".into(),
+            ],
+            required: false,
+        },
     ]
 }
 
 fn validate_program(program: &str) -> Result<(), String> {
-    if program.is_empty() || program.len() > 128 ||
-        !program.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.') {
+    if program.is_empty()
+        || program.len() > 128
+        || !program
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+    {
         return Err(format!("invalid executable name '{program}'; use a PATH command name, not a shell expression or path"));
     }
     Ok(())
@@ -53,28 +107,47 @@ fn validate_program(program: &str) -> Result<(), String> {
 
 fn execute(spec: &ModuleSpec, run_check: bool) -> Result<String, String> {
     validate_program(&spec.program)?;
-    let configured_args = if run_check && !spec.check_args.is_empty() { &spec.check_args } else { &spec.version_args };
+    let configured_args = if run_check && !spec.check_args.is_empty() {
+        &spec.check_args
+    } else {
+        &spec.version_args
+    };
     let mut args = configured_args.clone();
-    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && !spec.check_args.is_empty() {
+    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && !spec.check_args.is_empty()
+    {
         let target = env::var("COLA_NIKTO_TARGET")
             .map_err(|_| "scan not started: set COLA_NIKTO_TARGET to an explicitly authorized HTTP/HTTPS staging URL".to_string())?;
-        let parsed = reqwest::Url::parse(&target).map_err(|_| "COLA_NIKTO_TARGET must be a valid URL".to_string())?;
-        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none()
-            || !parsed.username().is_empty() || parsed.password().is_some()
-            || parsed.query().is_some() || parsed.fragment().is_some() {
+        let parsed = reqwest::Url::parse(&target)
+            .map_err(|_| "COLA_NIKTO_TARGET must be a valid URL".to_string())?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
             return Err("COLA_NIKTO_TARGET must be an HTTP/HTTPS URL without credentials, query, or fragment".into());
         }
         let placeholder = "${COLA_NIKTO_TARGET}";
         if !args.iter().any(|arg| arg.contains(placeholder)) {
             return Err("Nikto check_args must contain the literal ${COLA_NIKTO_TARGET} placeholder; the target is never guessed".into());
         }
-        args = args.iter().map(|arg| arg.replace(placeholder, &target)).collect();
+        args = args
+            .iter()
+            .map(|arg| arg.replace(placeholder, &target))
+            .collect();
     }
-    let output = Command::new(&spec.program).args(&args).output()
+    let output = Command::new(&spec.program)
+        .args(&args)
+        .output()
         .map_err(|e| format!("cannot start {}: {e}", spec.program))?;
     if !output.status.success() {
-        return Err(format!("{} exited with {}; {}", spec.program, output.status,
-            String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!(
+            "{} exited with {}; {}",
+            spec.program,
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -87,15 +160,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let run_check = args.iter().any(|a| a == "--run");
     for arg in args {
         if !["--json", "--strict", "--run"].contains(&arg.as_str()) {
-            return Err(format!("unknown audit option '{arg}' (use --json, --strict, --run)"));
+            return Err(format!(
+                "unknown audit option '{arg}' (use --json, --strict, --run)"
+            ));
         }
     }
 
     let mut modules = builtins();
-    let config_path = env::current_dir().map_err(|e| e.to_string())?.join("cola-modules.toml");
+    let config_path = env::current_dir()
+        .map_err(|e| e.to_string())?
+        .join("cola-modules.toml");
     if config_path.exists() {
-        let raw = fs::read_to_string(&config_path).map_err(|e| format!("cannot read {}: {e}", config_path.display()))?;
-        let configured: ModuleFile = toml::from_str(&raw).map_err(|e| format!("invalid cola-modules.toml: {e}"))?;
+        let raw = fs::read_to_string(&config_path)
+            .map_err(|e| format!("cannot read {}: {e}", config_path.display()))?;
+        let configured: ModuleFile =
+            toml::from_str(&raw).map_err(|e| format!("invalid cola-modules.toml: {e}"))?;
         modules.extend(configured.modules);
     }
 
@@ -104,26 +183,68 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for spec in modules {
         let required = spec.required || strict;
         match execute(&spec, run_check) {
-            Ok(detail) => rows.push(ResultRow { module: spec.name, program: spec.program, status: "ok".into(), detail, required }),
+            Ok(detail) => rows.push(ResultRow {
+                module: spec.name,
+                program: spec.program,
+                status: "ok".into(),
+                detail,
+                required,
+            }),
             Err(detail) => {
-                let status = if detail.starts_with("cannot start") { "missing" } else { "failed" };
-                if required { failed = true; }
-                rows.push(ResultRow { module: spec.name, program: spec.program, status: status.into(), detail, required });
+                let status = if detail.starts_with("cannot start") {
+                    "missing"
+                } else {
+                    "failed"
+                };
+                if required {
+                    failed = true;
+                }
+                rows.push(ResultRow {
+                    module: spec.name,
+                    program: spec.program,
+                    status: status.into(),
+                    detail,
+                    required,
+                });
             }
         }
     }
 
     if json {
-        println!("{}", serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?
+        );
     } else {
         println!("COLA module verification");
         for row in &rows {
-            let mark = if row.status == "ok" { "[ok]" } else if row.required { "[FAIL]" } else { "[optional]" };
-            println!("{mark} {} ({}): {}", row.module, row.program, row.detail.replace('\n', " "));
+            let mark = if row.status == "ok" {
+                "[ok]"
+            } else if row.required {
+                "[FAIL]"
+            } else {
+                "[optional]"
+            };
+            println!(
+                "{mark} {} ({}): {}",
+                row.module,
+                row.program,
+                row.detail.replace('\n', " ")
+            );
         }
-        println!("{} modules checked; required failures: {}", rows.len(), rows.iter().filter(|r| r.required && r.status != "ok").count());
+        println!(
+            "{} modules checked; required failures: {}",
+            rows.len(),
+            rows.iter()
+                .filter(|r| r.required && r.status != "ok")
+                .count()
+        );
     }
-    if failed { Err("COLA audit found missing or failing required modules".into()) } else { Ok(()) }
+    if failed {
+        Err("COLA audit found missing or failing required modules".into())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
