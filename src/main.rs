@@ -325,6 +325,41 @@ fn installed_identities() -> Result<BTreeSet<String>, String> {
         .map(|(name, version, _, _)| format!("{name}@{version}")).collect())
 }
 
+struct TransactionLock(PathBuf);
+impl TransactionLock {
+    fn acquire() -> Result<Self, String> {
+        fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+        let path = root().join("install.lock");
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
+            .map_err(|e| format!("another RDZA transaction may be running ({}): {e}", path.display()))?;
+        use std::io::Write;
+        writeln!(file, "pid={}", process::id()).map_err(|e| e.to_string())?;
+        Ok(Self(path))
+    }
+}
+impl Drop for TransactionLock {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
+fn append_history(action: &str, packages: &[String]) -> Result<(), String> {
+    use std::io::Write;
+    fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+    let path = root().join("history.log");
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(&path)
+        .map_err(|e| format!("cannot open history log: {e}"))?;
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    writeln!(file, "{timestamp}\t{action}\t{}", packages.join(","))
+        .map_err(|e| format!("cannot append history: {e}"))
+}
+
+fn show_history() -> Result<(), String> {
+    let path = root().join("history.log");
+    if !path.exists() { println!("No RDZA history yet."); return Ok(()); }
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    for line in text.lines() { println!("{line}"); }
+    Ok(())
+}
+
 fn install_transaction<F>(install: F) -> Result<(), String>
 where F: FnOnce() -> Result<(), String> {
     let before = installed_identities()?;
@@ -691,7 +726,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -733,7 +768,7 @@ fn main() {
             if !valid_name(name) { fail("invalid package name"); }
             check_reverse_dependencies(name).unwrap_or_else(|e| fail(e));
             let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("removed", name));
+            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); append_history("remove", &[name.to_string()]).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("removed", name));
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
@@ -762,7 +797,7 @@ fn main() {
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
-        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),
+        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),
         "freeze" => {
             let rows = installed().unwrap_or_else(|e| fail(e));
             for (name, version, _, _) in rows { println!("{name}=={version}"); }
