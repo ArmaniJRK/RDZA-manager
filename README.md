@@ -16,6 +16,9 @@ cargo build --release
 ```sh
 rdza init my-app
 rdza install ./my-app
+rdza install ./my-app.tar
+rdza install ./my-app.tar.gz
+rdza install ./package.deb
 rdza install https://gitlab.com/group/package.git
 rdza install my-library@^1.2
 rdza search editor
@@ -48,6 +51,12 @@ some-library = "^1.2"
 ```
 
 Aplikacje inne niż Rust muszą jawnie deklarować runtime i entrypoint. Pakiety native muszą deklarować dokładny target.
+
+## Instalacja z archiwów
+
+`rdza install ./pakiet.tar` i `rdza install ./pakiet.tar.gz` instalują lokalne archiwa TAR. Archiwum musi zawierać `rdza.toml` w katalogu głównym (albo w jednym wspólnym katalogu nadrzędnym). Obsługiwane są też lokalne archiwa `.tar.xz` i `.tar.zst`.
+
+`rdza install ./pakiet.deb` odczytuje metadane z `control` i pliki z `data.tar`. Obsługiwane są warianty `data.tar` skompresowane gzip, xz lub zstd. Pliki są rozpakowywane do prywatnego katalogu RDZA (`~/.rdza/packages` lub `RDZA_HOME`), a nie do `/usr`; skrypty maintainerów (`preinst`, `postinst`, `prerm`, `postrm`) nigdy nie są uruchamiane. Linki symboliczne/twarde i specjalne wpisy archiwum są odrzucane. Zależności systemowe z pola `Depends` nie są automatycznie instalowane — pakiet `.deb` jest przechowywany jako prywatny pakiet RDZA.
 
 ## Rejestr zdalny
 
