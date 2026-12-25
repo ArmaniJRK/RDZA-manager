@@ -587,8 +587,10 @@ fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<S
     Ok(())
 }
 fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String> {
+    valid_https_url(url).map_err(|_| "Git package sources must use HTTPS without embedded credentials".to_string())?;
     let temp = temp_dir("git-package"); let _ = fs::remove_dir_all(&temp);
-    let status = Command::new("git").args(["clone", "--depth", "1", url, temp.to_str().ok_or("invalid temporary path")?]).status()
+    let status = Command::new("git").args(["-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "-c", "protocol.ssh.allow=never",
+        "clone", "--depth", "1", "--no-recurse-submodules", url, temp.to_str().ok_or("invalid temporary path")?]).status()
         .map_err(|e| format!("cannot start git: {e}"))?;
     if !status.success() { return Err("git clone failed".into()); }
     let index = fetch_index().ok();
