@@ -27,7 +27,7 @@ pub fn tr(key: &str, value: &str) -> String {
         ("pl", "already_installed") => "Pakiet jest już zainstalowany: {}",
         ("en", "already_installed") => "Already installed: {}",
         ("pl", "registry") => "Rejestr pakietów: {}",
-        ("en", "registry") => "Package registry: {},
+        ("en", "registry") => "Package registry: {}",
         (_, _) => "{}",
     };
     template.replace("{}", value)
