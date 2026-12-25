@@ -97,18 +97,22 @@ fn step_cwd(root: &Path, step: &Step) -> Result<PathBuf, String> {
     Ok(path_real)
 }
 
-fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan]) -> Result<(), String> {
-    let mut tools: BTreeSet<String> = dependencies.tools.iter().cloned().collect();
-    for step in dependencies.steps.iter().chain(plans.iter().flat_map(|p| p.steps.iter())) {
-        if step.program.trim().is_empty() {
-            return Err("OdRdza step has an empty program".into());
-        }
-        tools.insert(step.program.clone());
-    }
-
+fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan], include_prepare: bool) -> Result<(), String> {
+    let tools: BTreeSet<String> = dependencies.tools.iter().cloned().collect();
     for tool in tools {
         if !command_available(&tool, root) {
             return Err(format!("missing required build tool '{tool}' (install it and make sure it is in PATH)"));
+        }
+    }
+
+    if include_prepare {
+        for step in &dependencies.steps {
+            validate_step_program(root, step)?;
+        }
+    }
+    for plan in plans {
+        for step in &plan.steps {
+            validate_step_program(root, step)?;
         }
     }
 
@@ -129,6 +133,16 @@ fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan])
     Ok(())
 }
 
+fn validate_step_program(root: &Path, step: &Step) -> Result<(), String> {
+    if step.program.trim().is_empty() {
+        return Err("OdRdza step has an empty program".into());
+    }
+    let cwd = step_cwd(root, step)?;
+    if !command_available(&step.program, &cwd) {
+        return Err(format!("missing required step program '{}' (install it or check the step cwd)", step.program));
+    }
+    Ok(())
+}
 fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Result<(), String> {
     if plan.steps.is_empty() {
         return Err(format!("OdRdza {label} plan has no steps"));
@@ -152,7 +166,7 @@ fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Resu
 
 pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
     let descriptor = read_descriptor(root)?;
-    check_dependencies(root, &descriptor.dependencies, &[&descriptor.build])?;
+    check_dependencies(root, &descriptor.dependencies, &[&descriptor.build], true)?;
     if !descriptor.dependencies.steps.is_empty() {
         let prepare = Plan { steps: descriptor.dependencies.steps.clone() };
         execute_plan(root, &prepare, &[], "dependency preparation")?;
@@ -166,7 +180,7 @@ pub fn clean(root: &Path) -> Result<(), String> {
         eprintln!("[OdRdza] no clean steps configured");
         return Ok(());
     };
-    check_dependencies(root, &descriptor.dependencies, &[plan])?;
+    check_dependencies(root, &descriptor.dependencies, &[plan], false)?;
     execute_plan(root, plan, &[], "clean")
 }
 
