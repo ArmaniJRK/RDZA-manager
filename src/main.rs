@@ -687,8 +687,14 @@ fn main() {
         "remove" | "uninstall" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
             if !valid_name(name) { fail("invalid package name"); }
-            let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("Removed {name}");
+            let base = ensure_storage_dir(&packages_dir()).unwrap_or_else(|e| fail(e));
+            let dir = base.join(name);
+            let metadata = fs::symlink_metadata(&dir).unwrap_or_else(|_| fail(format!("package not installed: {name}")));
+            if metadata.file_type().is_symlink() || !metadata.is_dir() { fail("refusing to remove an unsafe package path"); }
+            let canonical = fs::canonicalize(&dir).unwrap_or_else(|e| fail(e));
+            if !canonical.starts_with(&base) { fail("refusing to remove a path outside RDZA storage"); }
+            fs::remove_dir_all(&canonical).unwrap_or_else(|e| fail(e));
+            println!("Removed {name}");
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
