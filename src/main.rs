@@ -504,19 +504,34 @@ fn show_history() -> Result<(), String> {
     Ok(())
 }
 
+fn package_directories() -> Result<BTreeSet<PathBuf>, String> {
+    let base = packages_dir();
+    let mut paths = BTreeSet::new();
+    if !base.exists() { return Ok(paths); }
+    for package in fs::read_dir(&base).map_err(|e| e.to_string())? {
+        let package = package.map_err(|e| e.to_string())?;
+        if !package.file_type().map_err(|e| e.to_string())?.is_dir() { continue; }
+        for version in fs::read_dir(package.path()).map_err(|e| e.to_string())? {
+            let version = version.map_err(|e| e.to_string())?;
+            if version.file_type().map_err(|e| e.to_string())?.is_dir() {
+                paths.insert(version.path());
+            }
+        }
+    }
+    Ok(paths)
+}
+
 fn install_transaction<F>(install: F) -> Result<(), String>
 where F: FnOnce() -> Result<(), String> {
     let _lock = TransactionLock::acquire()?;
+    let before_paths = package_directories()?;
     let before = installed_identities()?;
     if let Err(error) = install() {
-        let after = installed_identities().unwrap_or_default();
+        let after_paths = package_directories().unwrap_or_default();
         let mut rollback_errors = Vec::new();
-        for identity in after.difference(&before) {
-            if let Some((name, version)) = identity.split_once('@') {
-                let path = package_dir(name, version);
-                if let Err(e) = fs::remove_dir_all(&path) {
-                    if path.exists() { rollback_errors.push(format!("{identity}: {e}")); }
-                }
+        for path in after_paths.difference(&before_paths) {
+            if let Err(e) = fs::remove_dir_all(path) {
+                if path.exists() { rollback_errors.push(format!("{}: {e}", path.display())); }
             }
         }
         if rollback_errors.is_empty() {
