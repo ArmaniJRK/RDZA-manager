@@ -78,7 +78,12 @@ fn host_target() -> &'static str { target_for(env::consts::ARCH, env::consts::OS
 fn default_kind() -> String { "library".into() }
 fn default_language() -> String { "rust".into() }
 fn fail(message: impl std::fmt::Display) -> ! { eprintln!("rdza: {message}"); process::exit(1); }
-fn valid_name(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
+fn valid_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+        && s != "." && s != ".."
+}
 fn root() -> PathBuf {
     env::var_os("RDZA_HOME").map(PathBuf::from)
         .or_else(|| env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).map(|p| p.join(".rdza")))
@@ -537,7 +542,7 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
     let name = manifest.package.name.clone(); let version = manifest.package.version.clone();
     let identity = format!("{name}@{version}");
     if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
-    let dest = package_dir(&name, &version);
+    let dest = package_dir(&name, &version)?;
     if dest.exists() { println!("Already installed: {identity}"); return Ok(()); }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
@@ -560,7 +565,8 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
     Ok(())
 }
 fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<String>, index: &RegistryIndex) -> Result<(), String> {
-    let dest = package_dir(&release.name, &release.version);
+    validate_registry_release(release)?;
+    let dest = package_dir(&release.name, &release.version)?;
     if dest.exists() { return Ok(()); }
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
