@@ -246,6 +246,47 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+fn require_registry_signatures() -> bool {
+    if env::var("RDZA_REQUIRE_SIGNATURES").map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false) {
+        return true;
+    }
+    fs::read_to_string(config_path()).ok()
+        .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
+        .and_then(|value| value.get("require_signatures").and_then(toml::Value::as_bool))
+        .unwrap_or(false)
+}
+
+fn verify_registry_index(_bytes: &[u8], wire: &RegistryIndexWire, repository: &str) -> Result<(), String> {
+    let Some(signature) = &wire.signature else {
+        return if require_registry_signatures() {
+            Err(format!("repository '{repository}' has an unsigned index; signatures are required"))
+        } else {
+            eprintln!("rdza: warning: repository '{repository}' index is unsigned");
+            Ok(())
+        };
+    };
+    let config: toml::Value = fs::read_to_string(config_path()).ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let encoded = config.get("trusted_keys").and_then(toml::Value::as_table)
+        .and_then(|keys| keys.get(&signature.key_id)).and_then(toml::Value::as_str)
+        .ok_or_else(|| format!("unknown signing key '{}' for repository '{repository}'", signature.key_id))?;
+    let public_bytes = BASE64.decode(encoded).map_err(|e| format!("invalid trusted key '{}': {e}", signature.key_id))?;
+    let public_array: [u8; 32] = public_bytes.try_into()
+        .map_err(|_| format!("trusted key '{}' must decode to 32 bytes", signature.key_id))?;
+    let key = VerifyingKey::from_bytes(&public_array)
+        .map_err(|e| format!("invalid Ed25519 public key '{}': {e}", signature.key_id))?;
+    let signature_bytes = BASE64.decode(&signature.signature)
+        .map_err(|e| format!("invalid index signature: {e}"))?;
+    let signature = Signature::from_slice(&signature_bytes)
+        .map_err(|e| format!("invalid Ed25519 signature: {e}"))?;
+    let payload = serde_json::to_vec(&wire.packages)
+        .map_err(|e| format!("cannot canonicalize registry package list: {e}"))?;
+    key.verify(&payload, &signature)
+        .map_err(|_| format!("Ed25519 signature verification failed for repository '{repository}'"))?;
+    Ok(())
+}
+
 fn fetch_index() -> Result<RegistryIndex, String> {
     let repositories = registry_urls();
     let mut merged = BTreeMap::<(String, String), RegistryPackage>::new();
