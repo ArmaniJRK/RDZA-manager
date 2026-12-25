@@ -73,6 +73,7 @@ jobs:
           ./target/release/cola --help
           ./target/release/cola odrdza --help
           ./target/release/cola audit --json
+          ./target/release/cola crypto --help
 
   chimera-linux:
     name: Chimera Linux compatibility
