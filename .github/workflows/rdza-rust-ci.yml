@@ -2,7 +2,7 @@ name: RDZA Rust CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'develop/**', 'security/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
