@@ -1,11 +1,11 @@
 use std::{env, fs, path::{Path, PathBuf}, process::Command};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Backend { Cargo, Cmake, Make, Node, Python, Gradle }
+enum Backend { OdRdza, Cargo, Cmake, Make, Node, Python, Gradle }
 
 impl Backend {
     fn name(self) -> &'static str {
-        match self { Self::Cargo => "cargo", Self::Cmake => "cmake", Self::Make => "make", Self::Node => "npm", Self::Python => "python", Self::Gradle => "gradle" }
+        match self { Self::OdRdza => "odrdza", Self::Cargo => "cargo", Self::Cmake => "cmake", Self::Make => "make", Self::Node => "npm", Self::Python => "python", Self::Gradle => "gradle" }
     }
 }
 
@@ -20,15 +20,17 @@ fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, Strin
     if let Some(name) = choice {
         return match name.as_str() {
             "auto" => detect_backend(root, None),
+            "odrdza" => if root.join("OdRdza.rdza").is_file() { Ok(Backend::OdRdza) } else { Err("OdRdza backend selected but OdRdza.rdza is missing".into()) },
             "cargo" => Ok(Backend::Cargo),
             "cmake" => Ok(Backend::Cmake),
             "make" => Ok(Backend::Make),
             "npm" | "node" => Ok(Backend::Node),
             "python" => Ok(Backend::Python),
             "gradle" | "kotlin" => Ok(Backend::Gradle),
-            other => Err(format!("unknown build system '{other}' (supported: auto, cargo, cmake, make, npm, python, gradle)")),
+            other => Err(format!("unknown build system '{other}' (supported: auto, odrdza, cargo, cmake, make, npm, python, gradle)")),
         };
     }
+    if root.join("OdRdza.rdza").is_file() { return Ok(Backend::OdRdza); }
     if root.join("Cargo.toml").is_file() { return Ok(Backend::Cargo); }
     if root.join("CMakeLists.txt").is_file() { return Ok(Backend::Cmake); }
     if root.join("Makefile").is_file() || root.join("makefile").is_file() || root.join("GNUmakefile").is_file() { return Ok(Backend::Make); }
@@ -47,6 +49,7 @@ fn execute(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
 
 fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), String> {
     match backend {
+        Backend::OdRdza => crate::odrdza::build(root, extra),
         Backend::Cargo => {
             let mut args = vec!["build".to_string(), "--release".to_string()];
             args.extend_from_slice(extra);
@@ -90,6 +93,7 @@ fn build_with(backend: Backend, root: &Path, extra: &[String]) -> Result<(), Str
 
 fn clean_with(backend: Backend, root: &Path) -> Result<(), String> {
     match backend {
+        Backend::OdRdza => crate::odrdza::clean(root),
         Backend::Cargo => execute("cargo", &["clean".into()], root),
         Backend::Cmake => {
             let build_dir = root.join("build");
@@ -170,6 +174,13 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("Makefile"), "all:").unwrap();
         assert_eq!(detect_backend(d.path(), Some("cargo")).unwrap(), Backend::Cargo);
+    }
+    #[test]
+    fn detects_odrdza_descriptor_before_cargo() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
+        fs::write(d.path().join("OdRdza.rdza"), "[build]\\nsteps = [{ program = \\"cargo\\" }]").unwrap();
+        assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
     }
     #[test]
     fn rejects_unknown_backend() {

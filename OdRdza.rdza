@@ -1,0 +1,14 @@
+[dependencies]
+tools = ["cargo"]
+libraries = []
+
+[build]
+steps = [
+  { program = "cargo", args = ["test", "--all-targets"] },
+  { program = "cargo", args = ["build", "--release"] }
+]
+
+[clean]
+steps = [
+  { program = "cargo", args = ["clean"] }
+]

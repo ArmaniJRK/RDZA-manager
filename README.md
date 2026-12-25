@@ -65,6 +65,12 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 - `sha2` — weryfikacja SHA-256.
 - `tempfile` — izolowane katalogi w testach.
 
+## Backend budowania OdRdza
+
+OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.rdza opisuje wymagane narzędzia, biblioteki systemowe oraz sekwencje poleceń build/clean. Backend można wybrać automatycznie przez obecność pliku albo jawnie: `rdza build --system odrdza`.
+
+Przykład: sekcje `[dependencies]`, `[build]` i `[clean]` w pliku OdRdza.rdza. Narzędzia są sprawdzane w PATH; biblioteki natywne są sprawdzane przez pkg-config. OdRdza uruchamia programy bez powłoki, z osobnymi argumentami. Nie instaluje systemowych pakietów automatycznie — należy je zainstalować menedżerem pakietów danej platformy.
+
 ## Bezpieczeństwo i ograniczenia
 
 RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.

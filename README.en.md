@@ -65,6 +65,12 @@ Rust dependencies are declared in `Cargo.toml`:
 - `sha2` — SHA-256 verification.
 - `tempfile` — isolated test directories.
 
+## OdRdza build backend
+
+OdRdza is a build backend, like CMake or Make. The OdRdza.rdza file declares required tools, native system libraries, and build/clean command steps. It is auto-detected from the descriptor or can be selected explicitly with `rdza build --system odrdza`.
+
+The backend checks tools on PATH and native libraries through pkg-config. Commands are started directly, without a shell, and arguments are passed separately. OdRdza does not install host system packages automatically; install those with the package manager for your platform.
+
 ## Security and limitations
 
 RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.

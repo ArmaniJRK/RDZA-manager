@@ -1,37 +1,44 @@
-# OdRdza — native RDZA manifest format
+# OdRdza build backend
 
-OdRdza is RDZA's native package manifest format. It uses TOML syntax with the `.rdza` extension; the canonical filename is `OdRdza.rdza`.
+OdRdza is a build backend alongside Cargo, CMake, Make, npm, Python and Gradle. It is not RDZA's package manifest. The build descriptor is named OdRdza.rdza and contains the backend's tool requirements, native libraries and ordered build/clean steps.
 
-```toml
-[package]
-name = "my-app"
-version = "1.0.0"
-description = "Example app"
-kind = "application"
-language = "rust"
+## Example descriptor
 
 [dependencies]
-some-library = "^1.2"
+tools = ["cargo", "pkg-config"]
+libraries = []
 
 [build]
-system = "cargo"
-```
+steps = [
+  { program = "cargo", args = ["test", "--all-targets"] },
+  { program = "cargo", args = ["build", "--release"] }
+]
 
-Package dependencies, application metadata and build backend selection live in one OdRdza manifest. Backend values remain compatible with Cargo, CMake, Make, npm, Python and Gradle. OdRdza orchestrates these tools; it does not replace them.
+[clean]
+steps = [
+  { program = "cargo", args = ["clean"] }
+]
 
-## Compatibility
+## Dependency handling
 
-- New packages should use `OdRdza.rdza`.
-- Existing `rdza.toml` manifests remain readable as a compatibility fallback.
-- If both files exist, `OdRdza.rdza` takes precedence.
-- `Cargo.toml` remains unchanged for RDZA's own Rust dependencies.
+- tools: executable programs that must be available on PATH (for example cargo, cmake, make, npm, python, gradle);
+- libraries: pkg-config package names for native system libraries (for example openssl, zlib, sqlite3);
+- every program used by a build or clean step is also checked;
+- if libraries are declared, pkg-config/pkgconf must be installed;
+- missing dependencies stop the build with an actionable error.
 
-## Create a manifest
+OdRdza verifies prerequisites but does not silently install host packages. Installation differs between Termux, Debian/Ubuntu, Fedora, Arch, macOS and Windows; use the relevant system package manager.
 
-```sh
-rdza init [DIR]
-```
+## Build steps
 
-## Language
+Each step has a program, an argument array, and optional working directory and environment:
 
-Set `RDZA_LANG=pl` for Polish or `RDZA_LANG=en` for English. English is the default.
+{ program = "cargo", args = ["build", "--release"], cwd = ".", env = { RUST_BACKTRACE = "1" } }
+
+Arguments are passed directly without shell expansion. Step working directories must remain inside the project tree. Steps run in order; a failing step stops the pipeline. Extra arguments passed to rdza build are appended to the final configured step.
+
+## Commands
+
+- rdza build (auto-detect OdRdza.rdza)
+- rdza build --system odrdza
+- rdza clean --system odrdza

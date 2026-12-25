@@ -1,5 +1,6 @@
 mod build;
 mod odrdza;
+mod i18n;
 use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
@@ -95,9 +96,9 @@ fn registry_url() -> String {
 }
 fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let manifest_path = odrdza::manifest_path(path);
+    let manifest_path = path.join("rdza.toml");
     let text = fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-    let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid OdRdza manifest: {e}"))?;
+    let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
     if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
     Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) { return Err(format!("unsupported package.kind: {}", m.package.kind)); }
@@ -214,7 +215,7 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
     let identity = format!("{name}@{version}");
     if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
     let dest = package_dir(&name, &version);
-    if dest.exists() { println!("{}", odrdza::tr("already_installed", &identity)); return Ok(()); }
+    if dest.exists() { println!("{}", i18n::tr("already_installed", &identity)); return Ok(()); }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
         let idx = match index { Some(i) => i, None => return Err(format!("{identity} has dependencies; a registry index is required")) };
@@ -231,7 +232,7 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
             .map_err(|e| format!("cannot start cargo build: {e}"))?;
         if !status.success() { let _ = fs::remove_dir_all(&dest); return Err(format!("Cargo build failed for {identity}")); }
     }
-    println!("{} [{}]", odrdza::tr("installed", &identity), manifest.package.kind);
+    println!("{} [{}]", i18n::tr("installed", &identity), manifest.package.kind);
     visiting.remove(&identity);
     Ok(())
 }
@@ -286,7 +287,7 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 fn usage() {
-    if odrdza::language() == "pl" {
+    if i18n::language() == "pl" {
         println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nUŻYCIE:\n  rdza init [KATALOG]\n  rdza install <ŚCIEŻKA|GIT_URL|PAKIET[@WERSJA]>\n  rdza update [PAKIET]\n  rdza remove <NAZWA>\n  rdza list\n  rdza search <TEKST>\n  rdza info <NAZWA>\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n\nManifest: OdRdza.rdza (rdza.toml nadal jest obsługiwany).");
     } else {
         println!("RDZA 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n\nManifest: OdRdza.rdza (legacy rdza.toml is supported).");
@@ -302,11 +303,11 @@ fn main() {
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
-            let manifest = dir.join(odrdza::MANIFEST_FILE); if manifest.exists() || dir.join("rdza.toml").exists() { fail("OdRdza manifest already exists"); }
+            let manifest = dir.join("rdza.toml"); if manifest.exists() { fail("rdza.toml already exists"); }
             let candidate = dir.file_name().unwrap_or_default().to_string_lossy().replace(' ', "-");
             let name = if valid_name(&candidate) { candidate.as_str() } else { "my-package" };
             let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A RDZA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
-            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("{}", odrdza::tr("created_manifest", &manifest.display().to_string()));
+            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("created_manifest", &manifest.display().to_string()));
         }
         "install" => {
             let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
@@ -326,7 +327,7 @@ fn main() {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
             if !valid_name(name) { fail("invalid package name"); }
             let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("{}", odrdza::tr("removed", name));
+            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("removed", name));
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
@@ -345,7 +346,7 @@ fn main() {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
-        "registry" => println!("{}", odrdza::tr("registry", &registry_url())),
+        "registry" => println!("{}", i18n::tr("registry", &registry_url())),
         "run" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));

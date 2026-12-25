@@ -1,3 +1,7 @@
+## Unreleased
+- Add OdRdza as a build backend with declared tool and native-library prerequisites and ordered build/clean steps.
+- Keep package manifests separate from the OdRdza build descriptor.
+
 # Changelog
 
 ## Unreleased
