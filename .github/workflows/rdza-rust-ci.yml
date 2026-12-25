@@ -28,6 +28,8 @@ jobs:
       RUSTFLAGS: "-C relocation-model=pic -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,-z,noexecstack -C strip=symbols"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
@@ -47,10 +49,12 @@ jobs:
         run: cargo build --release
 
   chimera-linux:
-    name: Chimera Linux compatibility
+    name: Chimera Linux native-library compatibility
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - name: Build and test in Chimera Linux
         run: |
           docker run --rm \
@@ -59,9 +63,10 @@ jobs:
             chimeralinux/chimera:latest \
             sh -ec '
               apk update
-              apk add rust cargo
+              apk add rust cargo clang lld llvm make pkgconf musl-dev zlib-dev openssl-dev ca-certificates
               rustc --version
               cargo --version
+              clang --version
               cargo test --all-targets
               cargo build --release
             '
