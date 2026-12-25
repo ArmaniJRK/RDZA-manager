@@ -495,6 +495,67 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+#[derive(Debug, Deserialize)]
+struct PackageProfile {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    packages: Vec<String>,
+}
+
+fn profile_command(args: &[String]) -> Result<(), String> {
+    let action = args.first().map(String::as_str).unwrap_or("list");
+    match action {
+        "list" | "ls" => {
+            let dir = env::current_dir().map_err(|e| e.to_string())?.join("profiles");
+            if !dir.exists() { println!("No ./profiles directory. Create one with profile TOML files."); return Ok(()); }
+            let mut files = Vec::new();
+            for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                if entry.path().extension().and_then(|v| v.to_str()) == Some("toml") { files.push(entry.path()); }
+            }
+            files.sort();
+            for path in files { println!("{}", path.display()); }
+            Ok(())
+        }
+        "show" | "install" => {
+            let path = PathBuf::from(args.get(1).ok_or("usage: rdza profile show|install <FILE.toml>")?);
+            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let profile: PackageProfile = toml::from_str(&text).map_err(|e| format!("invalid profile: {e}"))?;
+            if action == "show" {
+                println!("{}\n{}\nPackages:", profile.name, profile.description);
+                for package in profile.packages { println!("  {package}"); }
+                return Ok(());
+            }
+            if profile.packages.is_empty() { return Err("profile contains no packages".into()); }
+            let index = fetch_index()?;
+            let mut releases = Vec::new();
+            let mut visiting = BTreeSet::new();
+            let mut checked = BTreeSet::new();
+            let mut plan = Vec::new();
+            for spec in &profile.packages {
+                let (name, requirement) = spec.split_once('@').unwrap_or((spec.as_str(), "*"));
+                if !valid_name(name) { return Err(format!("invalid package in profile: {spec}")); }
+                let release = choose_version(&index, name, requirement)?;
+                preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
+                releases.push(release);
+            }
+            println!("Profile: {} — {} package(s) to install", profile.name, plan.len());
+            for item in &plan { println!("  + {item}"); }
+            install_transaction(|| {
+                for release in &releases {
+                    install_registry_release(release, &mut BTreeSet::new(), &index)?;
+                }
+                Ok(())
+            })?;
+            println!("Profile '{}' installed.", profile.name);
+            Ok(())
+        }
+        other => Err(format!("unknown profile action '{other}' (available: list, show, install)")),
+    }
+}
+
 fn plan_package(spec: &str) -> Result<(), String> {
     let (name, requirement) = spec.split_once('@').unwrap_or((spec, "*"));
     if !valid_name(name) { return Err("invalid package name".into()); }
@@ -747,7 +808,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -818,7 +879,7 @@ fn main() {
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
-        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),
+        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),\n        "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
         "freeze" => {
             let rows = installed().unwrap_or_else(|e| fail(e));
             for (name, version, _, _) in rows { println!("{name}=={version}"); }
