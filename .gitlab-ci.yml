@@ -1,5 +1,6 @@
 stages:
   - test
+<<<<<<< HEAD
   - security
   - secret-detection
 
@@ -105,11 +106,91 @@ nikto-authorized-scan:
     expire_in: 14 days
     paths:
       - nikto-report.json
+=======
+  - build
+  - security
+  - secret-detection
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+  CARGO_TERM_COLOR: "always"
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+cache:
+  key: cargo-$CI_COMMIT_REF_SLUG
+  paths:
+    - .cargo/registry/
+    - .cargo/git/
+    - target/
+
+rust_test:
+  stage: test
+  image: rust:latest
+  script:
+    - rustc --version
+    - cargo --version
+    - cargo fmt --all -- --check
+    - cargo test --all-targets
+    - cargo clippy --all-targets -- -D warnings
+
+rust_release:
+  stage: build
+  image: rust:latest
+  needs:
+    - rust_test
+  script:
+    - cargo build --release
+    - sha256sum target/release/rdza
+  artifacts:
+    name: "rdza-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - target/release/rdza
+    expire_in: 30 days
+
+dependency_audit:
+  stage: security
+  image: rust:latest
+  script:
+    - cargo install cargo-audit --locked
+    - cargo audit
+  allow_failure: false
+
+nikto_http_scan:
+  stage: security
+  image: debian:bookworm-slim
+  rules:
+    - if: '$RDZA_NIKTO_TARGET'
+      when: manual
+      allow_failure: true
+    - when: never
+  before_script:
+    - apt-get update
+    - apt-get install --yes --no-install-recommends nikto ca-certificates
+  script:
+    - |
+      set -eu
+      case "$RDZA_NIKTO_TARGET" in
+        http://*|https://*) ;;
+        *) echo "RDZA_NIKTO_TARGET must be an explicit HTTP/HTTPS URL"; exit 2 ;;
+      esac
+      nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
+  artifacts:
+    when: always
+    paths:
+      - nikto-report.json
+    expire_in: 14 days
+>>>>>>> gitlab/fix/archive-security
 
 include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
 
+<<<<<<< HEAD
+=======
+sast:
+  stage: security
+
+>>>>>>> gitlab/fix/archive-security
 secret_detection:
   stage: secret-detection
   allow_failure: true
