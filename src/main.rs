@@ -302,6 +302,12 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn refresh_registry() -> Result<(), String> {
+    let index = fetch_index()?;
+    println!("Registry metadata is reachable; {} package release(s) indexed.", index.packages.len());
+    Ok(())
+}
+
 fn list_outdated() -> Result<(), String> {
     let index = fetch_index()?;
     let rows = installed().map_err(|e| e.to_string())?;
@@ -455,6 +461,7 @@ fn main() {
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
             println!("Downloaded to {}", path.display());
         }
+        "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "freeze" => {
