@@ -303,7 +303,9 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-fn sha256(bytes: &[u8]) -> String {\n    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()\n}
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
 fn temp_dir(label: &str) -> PathBuf {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
