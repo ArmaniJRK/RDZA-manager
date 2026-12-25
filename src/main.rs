@@ -949,20 +949,27 @@ fn sync_lockfile() -> Result<(), String> {
     }
     let index = fetch_index()?;
     let mut releases = Vec::new();
+    for locked in &lock.package {
+        let release = choose_version(&index, &locked.name, &format!("={}", locked.version))?;
+        releases.push(release);
+    }
+    let locked_index = RegistryIndex { packages: releases.clone() };
+    for (name, requirement) in &manifest.dependencies {
+        choose_version(&locked_index, name, requirement)
+            .map_err(|_| format!("rdza.lock is stale: it does not contain a compatible locked release for {name} {requirement}; run rdza lock"))?;
+    }
     let mut visiting = BTreeSet::new();
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
-    for locked in &lock.package {
-        let release = choose_version(&index, &locked.name, &format!("={}", locked.version))?;
-        preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
-        releases.push(release);
+    for release in &releases {
+        preflight_release(release, &locked_index, &mut visiting, &mut checked, &mut plan)?;
     }
     if releases.is_empty() { println!("Lockfile contains no dependencies."); return Ok(()); }
     println!("Locked install plan:");
     for item in &plan { println!("  + {item}"); }
     install_transaction(|| {
         for release in &releases {
-            install_registry_release(release, &mut BTreeSet::new(), &index)?;
+            install_registry_release(release, &mut BTreeSet::new(), &locked_index)?;
         }
         Ok(())
     })?;
