@@ -1,4 +1,5 @@
-mod build;\nuse flate2::read::GzDecoder;
+mod build;
+use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
