@@ -1,15 +1,66 @@
 name: RDZA Rust CI
+
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - fix/archive-security
+      - security/hardening-core
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - fix/archive-security
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdza-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  hardened-linux:
+    name: Hardened Rust tests and release build
     runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-C relocation-model=pic -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,-z,noexecstack -C strip=symbols"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --all-targets
-      - run: cargo build --release
+      - name: Toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --all-targets
+      - name: Hardened release build
+        run: cargo build --locked --release
+
+  chimera-linux:
+    name: Chimera Linux compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test in Chimera Linux
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w /work \
+            chimeralinux/chimera:latest \
+            sh -ec '
+              apk update
+              apk add rust cargo
+              rustc --version
+              cargo --version
+              cargo test --all-targets
+              cargo build --locked --release
+            '
