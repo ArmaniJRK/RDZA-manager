@@ -108,12 +108,22 @@ fn clean_with(backend: Backend, root: &Path) -> Result<(), String> {
             Ok(())
         }
         Backend::Python => {
-            for name in ["build", "dist", "*.egg-info", "__pycache__"] {
-                if name.contains('*') { continue; }
-                let path = root.join(name);
-                if path.exists() {
-                    if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }
-                        .map_err(|e| format!("remove {}: {e}", path.display()))?;
+            for entry in fs::read_dir(root).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name == "build"
+                    || name == "dist"
+                    || name == "__pycache__"
+                    || name.ends_with(".egg-info")
+                {
+                    let path = entry.path();
+                    if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                        fs::remove_dir_all(&path)
+                    } else {
+                        fs::remove_file(&path)
+                    }
+                    .map_err(|e| format!("remove {}: {e}", path.display()))?;
                 }
             }
             Ok(())
@@ -160,6 +170,18 @@ pub fn clean(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn python_clean_removes_egg_info_and_build_artifacts() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir(d.path().join("demo.egg-info")).unwrap();
+        fs::create_dir(d.path().join("__pycache__")).unwrap();
+        fs::create_dir(d.path().join("build")).unwrap();
+        clean_with(Backend::Python, d.path()).unwrap();
+        assert!(!d.path().join("demo.egg-info").exists());
+        assert!(!d.path().join("__pycache__").exists());
+        assert!(!d.path().join("build").exists());
+    }
+
     #[test]
     fn detects_common_build_descriptors() {
         let d = tempfile::tempdir().unwrap();
