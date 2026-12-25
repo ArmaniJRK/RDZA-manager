@@ -64,6 +64,17 @@ struct Application {
 }
 #[derive(Debug, Deserialize)]
 pub(crate) struct RegistryIndex { pub(crate) packages: Vec<RegistryPackage> }
+#[derive(Debug, Deserialize)]
+struct RegistrySignature {
+    key_id: String,
+    signature: String,
+}
+#[derive(Debug, Deserialize)]
+struct RegistryIndexWire {
+    packages: Vec<RegistryPackage>,
+    #[serde(default)]
+    signature: Option<RegistrySignature>,
+}
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub(crate) struct RegistryPackage {
     pub(crate) name: String,
@@ -973,6 +984,8 @@ fn doctor() -> Result<(), String> {
 struct LockedPackage {
     name: String,
     version: String,
+    #[serde(default)]
+    sha256: String,
 }
 #[derive(Debug, Deserialize)]
 struct RdzaLockfile {
@@ -994,6 +1007,9 @@ fn sync_lockfile() -> Result<(), String> {
     let mut releases = Vec::new();
     for locked in &lock.package {
         let release = choose_version(&index, &locked.name, &format!("={}", locked.version))?;
+        if !locked.sha256.is_empty() && locked.sha256 != release.sha256 {
+            return Err(format!("locked SHA-256 mismatch for {}@{}", locked.name, locked.version));
+        }
         releases.push(release);
     }
     let locked_index = RegistryIndex { packages: releases.clone() };
