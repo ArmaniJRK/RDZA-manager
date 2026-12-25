@@ -1,5 +1,4 @@
 mod audit;
-mod translate;
 mod build;
 mod odrdza;
 mod i18n;
@@ -1269,7 +1268,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate --from <c|node|python|rust|kotlin> --to <LANG> <FILE> [--output <FILE>]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate --from <c|node|python|rust|kotlin> --to <LANG> <FILE> [--output <FILE>]\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -1355,7 +1354,6 @@ fn main() {
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
         "audit" => audit::run(&rest).unwrap_or_else(|e| fail(e)),
-        "translate" => translate::run(&rest).unwrap_or_else(|e| fail(e)),
         "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),
         "sync" => sync_lockfile().unwrap_or_else(|e| fail(e)),
         "history" => show_history().unwrap_or_else(|e| fail(e)),
