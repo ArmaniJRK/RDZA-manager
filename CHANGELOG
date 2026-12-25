@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.
+- Protect reverse dependencies and add `rdza doctor` plus `rdza lock` snapshot export.
+- Require confirmation of dependency installation plans in RDZA TUI.
+
 - Add an aptitude-style interactive terminal package manager (RDZA TUI) with search, installed-only view, refresh, install and confirmed removal.
 
 - Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.

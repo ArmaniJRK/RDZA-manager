@@ -39,6 +39,21 @@ rdza registry
 
 download verifies an archive SHA-256 and stores it in the local cache without installing it. check verifies that installed package dependencies have compatible installed versions. freeze prints installed packages as name==version.
 
+## System requirements and transactional installation
+
+A package manifest can declare host prerequisites:
+
+```toml
+[requirements]
+tools = ["git", "cargo"]
+runtimes = ["python3"]
+libraries = ["openssl", "zlib"]
+```
+
+Before installation RDZA checks executables on `PATH`, checks native libraries through `pkg-config`, downloads and verifies archive SHA-256 values, and resolves dependencies recursively. It prints an install plan in dependency-first order. The TUI asks for confirmation. If installation fails, the transaction removes newly installed packages and preserves the previous state.
+
+`rdza remove` refuses to remove a package required by another installed package. `rdza doctor` checks the environment and installed-package consistency. `rdza lock` exports a snapshot of installed versions to `rdza.lock`.
+
 ## Package manifest
 
 ```toml

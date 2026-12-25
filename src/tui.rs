@@ -146,11 +146,28 @@ pub fn run() -> Result<(), String> {
                     else {
                         let name = item.name.clone();
                         let version = item.version.clone();
-                        status = format!("Installing {name} {version}...");
-                        draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
-                        match crate::tui_install(&name, &format!("={version}")) {
-                            Ok(()) => { status = format!("Installed {name} {version}"); items = crate::tui_packages()?; }
-                            Err(e) => status = format!("Install failed: {e}"),
+                        match crate::tui_plan(&name, &format!("={version}")) {
+                            Ok(plan) => {
+                                status = if plan.is_empty() {
+                                    format!("{name} {version} is already installed")
+                                } else {
+                                    format!("Install plan: {}\\nDependencies first: {}\\nPress y to confirm, any other key cancels", plan.len(), plan.join(", "))
+                                };
+                                draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
+                                if !plan.is_empty() && event::poll(Duration::from_secs(30)).map_err(|e| e.to_string())? {
+                                    if let Event::Key(confirm) = event::read().map_err(|e| e.to_string())? {
+                                        if confirm.code == KeyCode::Char('y') {
+                                            status = format!("Installing {name} {version}...");
+                                            draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
+                                            match crate::tui_install(&name, &format!("={version}")) {
+                                                Ok(()) => { status = format!("Installed {name} {version}"); items = crate::tui_packages()?; }
+                                                Err(e) => status = format!("Install failed: {e}"),
+                                            }
+                                        } else { status = "Installation cancelled".into(); }
+                                    }
+                                } else if !plan.is_empty() { status = "Installation cancelled (confirmation timed out)".into(); }
+                            }
+                            Err(e) => status = format!("Pre-install checks failed: {e}"),
                         }
                     }
                 }

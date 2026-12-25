@@ -39,6 +39,21 @@ rdza registry
 
 download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja.
 
+## Wymagania systemowe i instalacja transakcyjna
+
+Manifest pakietu może deklarować wymagania hosta:
+
+```toml
+[requirements]
+tools = ["git", "cargo"]
+runtimes = ["python3"]
+libraries = ["openssl", "zlib"]
+```
+
+Przed instalacją RDZA sprawdza dostępność programów w `PATH`, biblioteki przez `pkg-config`, pobiera i weryfikuje SHA-256 archiwów oraz rozwiązuje zależności rekurencyjnie. Wypisuje plan instalacji zależności w kolejności od najgłębszych. W TUI plan wymaga potwierdzenia. W razie błędu instalacji transakcja usuwa nowe pakiety, pozostawiając wcześniejszy stan.
+
+`rdza remove` blokuje usuwanie pakietu, jeśli inny zainstalowany pakiet go wymaga. `rdza doctor` sprawdza środowisko i spójność instalacji. `rdza lock` eksportuje migawkę zainstalowanych wersji do `rdza.lock`.
+
 ## Manifest pakietu
 
 ```toml
