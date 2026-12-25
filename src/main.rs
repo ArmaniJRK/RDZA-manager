@@ -337,7 +337,7 @@ fn read_local_file_limited(path: &Path) -> Result<Vec<u8>, String> {
     read_bounded(file, MAX_DOWNLOAD_BYTES)
 }
 fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
-    if !bytes.starts_with(b"!<arch>\\n") {
+    if !bytes.starts_with(b"!<arch>\n") {
         return Err("invalid Debian package: missing ar archive signature".into());
     }
     let mut members = BTreeMap::new();
@@ -346,7 +346,7 @@ fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
         let header_end = offset.checked_add(60).ok_or("ar header offset overflow")?;
         if header_end > bytes.len() { return Err("truncated Debian ar header".into()); }
         let header = &bytes[offset..header_end];
-        if &header[58..60] != b"`\\n" { return Err("invalid Debian ar member header".into()); }
+        if &header[58..60] != b"`\n" { return Err("invalid Debian ar member header".into()); }
         let raw_name = std::str::from_utf8(&header[..16]).map_err(|_| "invalid ar member name")?.trim();
         if raw_name.is_empty() || raw_name.starts_with("#1/") || raw_name == "//" {
             return Err("unsupported extended ar member name".into());
@@ -447,7 +447,7 @@ fn deb_host_architecture() -> &'static str {
 fn install_deb_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<(), String> {
     let bytes = read_local_file_limited(path)?;
     let members = parse_ar_members(&bytes)?;
-    if members.get("debian-binary").copied() != Some(&b"2.0\\n"[..]) {
+    if members.get("debian-binary").copied() != Some(&b"2.0\n"[..]) {
         return Err("unsupported Debian package format (expected debian-binary 2.0)".into());
     }
     let (control_name, control_compressed) = deb_member(&members, "control.tar")?;
