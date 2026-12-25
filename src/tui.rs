@@ -50,13 +50,13 @@ fn draw(
     let (width, height) = terminal::size()?;
     let visible = filtered(items, query, installed_only);
     let mut out = io::stdout();
-    queue!(out, MoveTo(0, 0), Clear(ClearType::All),
-        SetForegroundColor(Color::Cyan),
+    queue!(out, MoveTo(0, 0), SetBackgroundColor(Color::DarkGreen), SetForegroundColor(Color::White), Clear(ClearType::All),
+        SetForegroundColor(Color::White),
         Print(" RDZA  |  INTERACTIVE PACKAGE MANAGER"),
-        ResetColor, Print(format!("    {} packages\r\n", visible.len())))?;
-    queue!(out, SetForegroundColor(Color::DarkGrey),
+        SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen), Print(format!("    {} packages\r\n", visible.len())))?;
+    queue!(out, SetForegroundColor(Color::White),
         Print(" [Tab] all/installed  [/] search  [R] refresh  [I] install  [D] remove  [Q] quit\r\n"),
-        Print(" ".repeat(width as usize)), ResetColor)?;
+        Print(" ".repeat(width as usize)), SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen))?;
     queue!(out, Print("\r\n"))?;
 
     let list_height = height.saturating_sub(9) as usize;
@@ -70,16 +70,16 @@ fn draw(
             queue!(out, SetForegroundColor(Color::Black))?;
             queue!(out, crossterm::style::SetBackgroundColor(Color::Cyan))?;
             queue!(out, Print(format!("{:<width$}\r\n", line, width = width as usize)))?;
-            queue!(out, ResetColor)?;
+            queue!(out, SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen))?;
         } else {
             if item.installed { queue!(out, SetForegroundColor(Color::Green))?; }
             queue!(out, Print(format!("{:<width$}\r\n", line, width = width as usize)))?;
-            queue!(out, ResetColor)?;
+            queue!(out, SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen))?;
         }
     }
 
     queue!(out, MoveTo(0, height.saturating_sub(4)),
-        SetForegroundColor(Color::Yellow), Print(" PACKAGE DETAILS"), ResetColor, Print("\r\n"))?;
+        SetForegroundColor(Color::Yellow), Print(" PACKAGE DETAILS"), SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen), Print("\r\n"))?;
     if let Some(item) = visible.get(selected) {
         queue!(out, Print(format!(" {} {}  {}\r\n", item.name, item.version,
             if item.installed { "installed" } else { "available" })))?;
@@ -88,7 +88,7 @@ fn draw(
         queue!(out, Print(" No packages match the current filter.\r\n"))?;
     }
     let prompt = if searching { format!(" Search: {query}_") } else { format!(" {status}") };
-    queue!(out, SetForegroundColor(Color::DarkGrey), Print(prompt), ResetColor)?;
+    queue!(out, SetForegroundColor(Color::DarkGrey), Print(prompt), SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen))?;
     out.flush()
 }
 
