@@ -1111,9 +1111,8 @@ fn main() {
         "remove" | "uninstall" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
             if !valid_name(name) { fail("invalid package name"); }
-            check_reverse_dependencies(name).unwrap_or_else(|e| fail(e));
-            let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); append_history("remove", &[name.to_string()]).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("removed", name));
+            remove_transaction(name).unwrap_or_else(|e| fail(e));
+            println!("{}", i18n::tr("removed", name));
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
