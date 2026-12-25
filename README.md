@@ -135,6 +135,20 @@ require_signatures = true
 
 Indeks podpisany zawiera pole `signature` z `key_id` i `signature`. Podpis jest liczony z kanonicznego JSON tablicy `packages` wygenerowanego przez `serde_json::to_vec(packages)`. Bez wymuszenia podpisów indeksy bez podpisu są akceptowane z ostrzeżeniem; dla produkcyjnego użycia włącz `require_signatures`.
 
+## Transport Tor
+
+RDZA może kierować pobieranie indeksów i archiwów przez lokalny proxy Tor SOCKS5 z zdalnym rozwiązywaniem DNS:
+
+```sh
+rdza transport-tor on
+rdza transport-tor on socks5h://127.0.0.1:9050
+rdza transport-tor status
+rdza transport-tor test
+rdza transport-tor off
+```
+
+Wymaga działającego Tor (np. lokalny daemon na porcie 9050 lub Tor Browser na 9150). Ustawienie zapisuje się w `~/.rdza/config.toml` w sekcji `[transport]`. Można użyć `RDZA_TOR_PROXY` do nadpisania proxy. RDZA nie uruchamia ani nie instaluje Tor automatycznie. Weryfikacja TLS pozostaje włączona. Transport obejmuje żądania HTTP(S) wykonywane przez klienta RDZA; nie tuneluje poleceń Git uruchamianych jako zewnętrzne procesy.
+
 ## Bezpieczeństwo i ograniczenia
 
 RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.

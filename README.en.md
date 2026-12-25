@@ -135,6 +135,20 @@ require_signatures = true
 
 A signed index contains a `signature` object with `key_id` and `signature`. The signature is calculated over the canonical JSON byte representation of the `packages` array produced by `serde_json::to_vec(packages)`. Without signature enforcement, unsigned indexes are accepted with a warning; enable `require_signatures` for production use.
 
+## Tor transport
+
+RDZA can route registry-index and package-archive downloads through a local Tor SOCKS5 proxy with remote DNS resolution:
+
+```sh
+rdza transport-tor on
+rdza transport-tor on socks5h://127.0.0.1:9050
+rdza transport-tor status
+rdza transport-tor test
+rdza transport-tor off
+```
+
+Requires a running Tor service (for example a local daemon on port 9050 or Tor Browser on 9150). The setting is stored in `~/.rdza/config.toml` under `[transport]`. `RDZA_TOR_PROXY` can override the proxy. RDZA does not install or launch Tor automatically. TLS verification remains enabled. This transport covers HTTP(S) requests made by the RDZA client; it does not tunnel Git commands launched as external processes.
+
 ## Security and limitations
 
 RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.

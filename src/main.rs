@@ -142,7 +142,91 @@ fn registry_url() -> String {
         .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
 }
 
-fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
+fn transport_tor_settings() -> Result<(bool, String), String> {
+    let config: toml::Value = fs::read_to_string(config_path()).ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let section = config.get("transport");
+    let enabled = section.and_then(|v| v.get("tor")).and_then(toml::Value::as_bool).unwrap_or(false);
+    let proxy = env::var("RDZA_TOR_PROXY").ok()
+        .or_else(|| section.and_then(|v| v.get("proxy")).and_then(toml::Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| "socks5h://127.0.0.1:9050".into());
+    if !proxy.starts_with("socks5h://") {
+        return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
+    }
+    Ok((enabled, proxy))
+}
+
+fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
+    let path = config_path();
+    let mut config: toml::Value = fs::read_to_string(&path).ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
+    if config.get("transport").is_none() {
+        config.as_table_mut().unwrap().insert("transport".into(), toml::Value::Table(Default::default()));
+    }
+    let section = config.get_mut("transport").and_then(toml::Value::as_table_mut)
+        .ok_or("[transport] must be a TOML table")?;
+    section.insert("tor".into(), toml::Value::Boolean(enabled));
+    if let Some(proxy) = proxy {
+        if !proxy.starts_with("socks5h://") {
+            return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
+        }
+        section.insert("proxy".into(), toml::Value::String(proxy.to_string()));
+    } else if section.get("proxy").is_none() {
+        section.insert("proxy".into(), toml::Value::String("socks5h://127.0.0.1:9050".into()));
+    }
+    fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+    fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn transport_tor_command(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str).unwrap_or("status") {
+        "on" | "enable" => {
+            let proxy = args.get(1).map(String::as_str);
+            set_tor_transport(true, proxy)?;
+            let (_, proxy) = transport_tor_settings()?;
+            println!("Tor transport enabled for RDZA downloads via {proxy}. Ensure Tor is running.");
+            Ok(())
+        }
+        "off" | "disable" => {
+            set_tor_transport(false, None)?;
+            println!("Tor transport disabled; direct HTTPS transport will be used.");
+            Ok(())
+        }
+        "status" => {
+            let (enabled, proxy) = transport_tor_settings()?;
+            println!("Tor transport: {}\nSOCKS proxy: {}", if enabled { "enabled" } else { "disabled" }, proxy);
+            Ok(())
+        }
+        "test" => {
+            let (enabled, _) = transport_tor_settings()?;
+            if !enabled { return Err("Tor transport is disabled; run rdza transport-tor on first".into()); }
+            let response = client().get("https://check.torproject.org/api/ip").send()
+                .map_err(|e| format!("Tor connectivity test failed: {e}"))?
+                .error_for_status().map_err(|e| format!("Tor connectivity test HTTP error: {e}"))?;
+            let result: serde_json::Value = response.json().map_err(|e| format!("invalid Tor test response: {e}"))?;
+            if result.get("IsTor").and_then(serde_json::Value::as_bool) == Some(true) {
+                println!("Tor connectivity verified; exit IP: {}", result.get("IP").and_then(serde_json::Value::as_str).unwrap_or("unknown"));
+                Ok(())
+            } else {
+                Err("proxy is reachable, but the exit was not identified as Tor".into())
+            }
+        }
+        other => Err(format!("unknown transport-tor action '{other}' (available: on [socks5h://HOST:PORT], off, status, test)")),
+    }
+}
+
+fn client() -> Client {
+    let mut builder = Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")));
+    if let Ok((true, proxy)) = transport_tor_settings() {
+        let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
+        builder = builder.proxy(proxy);
+    }
+    builder.build().unwrap_or_else(|e| fail(e))
+}
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let manifest_path = path.join("rdza.toml");
     let text = fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
@@ -1136,7 +1220,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza sync                      # install exact versions from rdza.lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n  rdza key list|add|remove\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza sync                      # install exact versions from rdza.lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n  rdza key list|add|remove\n  rdza transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -1148,7 +1232,7 @@ fn main() {
         "--help" | "-h" | "help" => usage(),
         "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),
         "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
-        "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),
+        "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),\n        "transport-tor" => transport_tor_command(&rest).unwrap_or_else(|e| fail(e)),
         "tui" | "ui" => tui::run().unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
