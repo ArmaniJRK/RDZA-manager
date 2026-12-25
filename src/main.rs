@@ -1,6 +1,7 @@
 mod build;
 mod odrdza;
 mod i18n;
+mod tui;
 use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
@@ -48,15 +49,15 @@ struct Application {
     runtime: Option<String>,
 }
 #[derive(Debug, Deserialize)]
-struct RegistryIndex { packages: Vec<RegistryPackage> }
+pub(crate) struct RegistryIndex { pub(crate) packages: Vec<RegistryPackage> }
 #[derive(Debug, Deserialize, Clone)]
-struct RegistryPackage {
-    name: String,
-    version: String,
-    url: String,
-    sha256: String,
+pub(crate) struct RegistryPackage {
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) url: String,
+    pub(crate) sha256: String,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
 }
 fn target_for(arch: &str, os: &str) -> &'static str {
     match (arch, os) {
@@ -394,6 +395,57 @@ fn cache_command(args: &[String]) -> Result<(), String> {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct TuiPackage {
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) description: String,
+    pub(crate) installed: bool,
+}
+
+pub(crate) fn tui_packages() -> Result<Vec<TuiPackage>, String> {
+    let installed_rows = installed().map_err(|e| e.to_string())?;
+    let installed_set: BTreeSet<(String, String)> = installed_rows.iter()
+        .map(|row| (row.0.clone(), row.1.clone())).collect();
+    let mut packages = BTreeMap::<(String, String), TuiPackage>::new();
+
+    if let Ok(index) = fetch_index() {
+        for release in index.packages {
+            let key = (release.name.clone(), release.version.clone());
+            packages.insert(key.clone(), TuiPackage {
+                name: release.name,
+                version: release.version,
+                description: release.description,
+                installed: installed_set.contains(&key),
+            });
+        }
+    }
+
+    for (name, version, _, description) in installed_rows {
+        let key = (name.clone(), version.clone());
+        packages.entry(key.clone()).or_insert(TuiPackage {
+            name, version, description, installed: true,
+        }).installed = true;
+    }
+
+    Ok(packages.into_values().collect())
+}
+
+pub(crate) fn tui_install(name: &str, version: &str) -> Result<(), String> {
+    if !valid_name(name) { return Err("invalid package name".into()); }
+    let index = fetch_index()?;
+    let release = choose_version(&index, name, version)?;
+    let mut visiting = BTreeSet::new();
+    install_registry_release(&release, &mut visiting, &index)
+}
+
+pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
+    if !valid_name(name) { return Err("invalid package name".into()); }
+    let dir = packages_dir().join(name);
+    if !dir.exists() { return Err(format!("package not installed: {name}")); }
+    fs::remove_dir_all(&dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))
+}
+
 fn usage() {
     if i18n::language() == "pl" {
         println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
@@ -409,6 +461,7 @@ fn main() {
         "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),
         "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
         "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),
+        "tui" | "ui" => tui::run().unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
