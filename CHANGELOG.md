@@ -5,15 +5,14 @@ Wszystkie istotne zmiany w projekcie RDZA są dokumentowane w tym pliku.
 ## [Unreleased]
 
 ### Added
-- `rdza build` i `rdza clean` z backendami Cargo, CMake, Make, npm, Python, Gradle i Kotlin CLI.
-- Import portów komunikatora Kotlin/JVM i Node.js jako oddzielnych pakietów w `packages/`, wraz z oryginalnymi testami.
-- Przenośne IR v1 i działającą ścieżkę translacji Python → JavaScript wraz z testami.
-- Rozszerzenie `rdza doctor` o wykrywanie npm i kotlinc.
-- Dokumentację podsystemu budowania, pakietów językowych i ograniczeń translacji.
+- Polecenie `rdza doctor` do diagnostyki toolchainu i zależności systemowych.
+- Obsługa lokalnych archiwów TAR, TAR.GZ, TAR.XZ, TAR.ZST oraz pakietów DEB jako prywatnych pakietów RDZA.
 
-### Security / CI
-- Czyszczenie katalogów build/dist odrzuca dowiązania symboliczne i ścieżki poza katalogiem projektu.
+### Security
+- Walidacja ścieżek archiwów oraz odrzucanie dowiązań i specjalnych wpisów.
+- Limity pobierania i rozpakowywania oraz kontrola plików wejściowych.
+- Instalacja DEB bez uruchamiania skryptów maintainerów i bez zapisywania do katalogów systemowych.
 
-### Limitations
-- Porty językowe są niezależnymi pakietami aplikacji, nie zależnościami rdzenia RDZA.
-- Nie deklarujemy jeszcze translacji Kotlin/Node/Rust/C w innych kierunkach niż zaimplementowany Python → JavaScript.
+### CI
+- Zablokowane zależności przez `Cargo.lock` i komendy Cargo z `--locked`.
+- Smoke test środowiska Termux oraz natywne zależności CI dla liblzma.
