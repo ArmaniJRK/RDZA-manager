@@ -116,14 +116,33 @@ fn parse(source: &str, lang: Lang) -> Result<Vec<Stmt>, String> {
     Ok(out)
 }
 
-fn expr_for(expr: &str, target: Lang) -> String {
-    let mut e = expr.trim().trim_end_matches(';').to_string();
-    match target {
-        Lang::Python => { e = e.replace("true", "True").replace("false", "False").replace("null", "None").replace("nil", "None"); }
-        Lang::Rust => { e = e.replace("null", "None").replace("nil", "None"); }
-        Lang::C | Lang::Node | Lang::Kotlin => { e = e.replace("True", "true").replace("False", "false").replace("None", "null"); }
+fn replace_words(expr: &str, pairs: &[(&str, &str)]) -> String {
+    let chars: Vec<char> = expr.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '_' || chars[i].is_ascii_alphabetic() {
+            let begin = i;
+            i += 1;
+            while i < chars.len() && (chars[i] == '_' || chars[i].is_ascii_alphanumeric()) { i += 1; }
+            let word: String = chars[begin..i].iter().collect();
+            out.push_str(pairs.iter().find(|(from, _)| *from == word).map(|(_, to)| *to).unwrap_or(&word));
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
     }
-    e
+    out
+}
+
+fn expr_for(expr: &str, target: Lang) -> String {
+    let e = expr.trim().trim_end_matches(';');
+    let pairs: &[(&str, &str)] = match target {
+        Lang::Python => &[("true", "True"), ("false", "False"), ("null", "None"), ("nil", "None")],
+        Lang::Rust => &[("null", "None"), ("nil", "None")],
+        Lang::C | Lang::Node | Lang::Kotlin => &[("True", "true"), ("False", "false"), ("None", "null")],
+    };
+    replace_words(e, pairs)
 }
 
 fn emit(stmts: &[Stmt], target: Lang) -> String {
