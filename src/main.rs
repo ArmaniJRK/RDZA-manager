@@ -257,6 +257,29 @@ fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String>
     let result = install_local(&temp, visiting, index.as_ref());
     let _ = fs::remove_dir_all(&temp); result
 }
+fn resolve_app_entrypoint(package_dir: &Path, entrypoint: &str) -> Result<PathBuf, String> {
+    let relative = Path::new(entrypoint);
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative.components().any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err("application.entrypoint must be a safe relative path".into());
+    }
+
+    let root = package_dir.canonicalize()
+        .map_err(|e| format!("cannot resolve package directory: {e}"))?;
+    let candidate = root.join(relative).canonicalize()
+        .map_err(|e| format!("cannot resolve application.entrypoint: {e}"))?;
+
+    if !candidate.starts_with(&root) {
+        return Err("application.entrypoint escapes the package directory".into());
+    }
+    if !candidate.is_file() {
+        return Err("application.entrypoint is not a regular file".into());
+    }
+    Ok(candidate)
+}
+
 fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     let rows = installed().map_err(|e| e.to_string())?;
     let (_, version, kind, _) = rows.iter().rev().find(|(n,_,k,_)| n == name && k == "application")
@@ -271,11 +294,11 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
         (executable.to_string_lossy().into_owned(), Vec::new())
     } else if manifest.package.language == "native" {
         let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
-        (dir.join(entry).to_string_lossy().into_owned(), Vec::new())
+        (resolve_app_entrypoint(&dir, &entry)?.to_string_lossy().into_owned(), Vec::new())
     } else {
         let runtime = app.runtime.ok_or("application.runtime is required")?;
         let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
-        (runtime, vec![dir.join(entry).to_string_lossy().into_owned()])
+        (runtime, vec![resolve_app_entrypoint(&dir, &entry)?.to_string_lossy().into_owned()])
     };
     command_args.extend_from_slice(args);
     let status = Command::new(program).args(command_args).status().map_err(|e| e.to_string())?;
@@ -424,6 +447,29 @@ mod tests {
         let bytes = encoder.finish().unwrap();
         assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
     }
+    #[test]
+    fn application_entrypoint_rejects_parent_traversal_and_absolute_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().parent().unwrap().join("outside-rdza-test");
+        fs::write(&outside, "outside").unwrap();
+
+        assert!(resolve_app_entrypoint(dir.path(), "../outside-rdza-test").is_err());
+        assert!(resolve_app_entrypoint(dir.path(), outside.to_str().unwrap()).is_err());
+
+        fs::remove_file(outside).unwrap();
+    }
+
+    #[test]
+    fn application_entrypoint_accepts_file_inside_package() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("bin")).unwrap();
+        fs::write(dir.path().join("bin/app.py"), "print('ok')").unwrap();
+
+        let resolved = resolve_app_entrypoint(dir.path(), "bin/app.py").unwrap();
+        assert!(resolved.starts_with(dir.path().canonicalize().unwrap()));
+        assert!(resolved.is_file());
+    }
+
     #[test]
     fn sha256_is_stable() {
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
