@@ -23,6 +23,18 @@ struct Manifest {
     application: Option<Application>,
     #[serde(default)]
     dependencies: BTreeMap<String, String>,
+    #[serde(default)]
+    requirements: SystemRequirements,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+struct SystemRequirements {
+    #[serde(default)]
+    tools: Vec<String>,
+    #[serde(default)]
+    libraries: Vec<String>,
+    #[serde(default)]
+    runtimes: Vec<String>,
 }
 #[derive(Debug, Deserialize, Clone)]
 struct Package {
@@ -210,6 +222,142 @@ fn choose_version(index: &RegistryIndex, name: &str, requirement: &str) -> Resul
         .max_by(|a,b| a.0.cmp(&b.0)).map(|(_,p)| p.clone())
         .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
 }
+fn executable_on_path(name: &str) -> bool {
+    let candidate = Path::new(name);
+    if candidate.components().count() > 1 {
+        return candidate.is_file();
+    }
+    env::var_os("PATH").map(|paths| env::split_paths(&paths).any(|dir| {
+        let path = dir.join(name);
+        path.is_file() || (cfg!(windows) && dir.join(format!("{name}.exe")).is_file())
+    })).unwrap_or(false)
+}
+
+fn check_system_requirements(manifest: &Manifest) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for tool in manifest.requirements.tools.iter().chain(manifest.requirements.runtimes.iter()) {
+        if !executable_on_path(tool) { missing.push(format!("tool/runtime: {tool}")); }
+    }
+    if !manifest.requirements.libraries.is_empty() {
+        if !executable_on_path("pkg-config") && !executable_on_path("pkgconf") {
+            missing.push("pkg-config (needed to check native libraries)".into());
+        } else {
+            let checker = if executable_on_path("pkg-config") { "pkg-config" } else { "pkgconf" };
+            for library in &manifest.requirements.libraries {
+                let ok = Command::new(checker).args(["--exists", library]).status()
+                    .map(|s| s.success()).unwrap_or(false);
+                if !ok { missing.push(format!("native library: {library} (pkg-config)")); }
+            }
+        }
+    }
+    if missing.is_empty() { Ok(()) } else {
+        Err(format!("missing system requirements for {} {}:\n  - {}\nInstall these prerequisites before retrying.",
+            manifest.package.name, manifest.package.version, missing.join("\n  - ")))
+    }
+}
+
+fn preflight_release(
+    release: &RegistryPackage,
+    index: &RegistryIndex,
+    visiting: &mut BTreeSet<String>,
+    checked: &mut BTreeSet<String>,
+    plan: &mut Vec<String>,
+) -> Result<(), String> {
+    let identity = format!("{}@{}", release.name, release.version);
+    if checked.contains(&identity) || package_dir(&release.name, &release.version).exists() { return Ok(()); }
+    if !visiting.insert(identity.clone()) { return Err(format!("dependency cycle detected at {identity}")); }
+    let bytes = download(&release.url)?;
+    let expected = release.sha256.to_ascii_lowercase();
+    if expected.len() != 64 || sha256(&bytes) != expected {
+        return Err(format!("SHA-256 verification failed for {identity}"));
+    }
+    let temp = temp_dir("rdza-preflight");
+    let _ = fs::remove_dir_all(&temp);
+    let result = (|| -> Result<(), String> {
+        unpack_archive(&bytes, &temp)?;
+        let manifest = read_manifest(&temp)?;
+        if manifest.package.name != release.name || manifest.package.version != release.version {
+            return Err(format!("registry metadata does not match manifest for {identity}"));
+        }
+        check_system_requirements(&manifest)?;
+        for (dep, requirement) in &manifest.dependencies {
+            if !valid_name(dep) { return Err(format!("invalid dependency name: {dep}")); }
+            let dependency = choose_version(index, dep, requirement)?;
+            preflight_release(&dependency, index, visiting, checked, plan)?;
+        }
+        plan.push(identity.clone());
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    visiting.remove(&identity);
+    result?;
+    checked.insert(identity);
+    Ok(())
+}
+
+fn preflight_local(
+    source: &Path,
+    index: Option<&RegistryIndex>,
+    visiting: &mut BTreeSet<String>,
+    checked: &mut BTreeSet<String>,
+    plan: &mut Vec<String>,
+) -> Result<(), String> {
+    let manifest = read_manifest(source)?;
+    let identity = format!("{}@{}", manifest.package.name, manifest.package.version);
+    if checked.contains(&identity) { return Ok(()); }
+    if !visiting.insert(identity.clone()) { return Err(format!("dependency cycle detected at {identity}")); }
+    check_system_requirements(&manifest)?;
+    for (dep, requirement) in &manifest.dependencies {
+        let idx = index.ok_or_else(|| format!("{identity} requires registry dependency {dep} {requirement}, but registry is unavailable"))?;
+        let release = choose_version(idx, dep, requirement)?;
+        preflight_release(&release, idx, visiting, checked, plan)?;
+    }
+    visiting.remove(&identity);
+    checked.insert(identity.clone());
+    if !package_dir(&manifest.package.name, &manifest.package.version).exists() {
+        plan.push(identity);
+    }
+    Ok(())
+}
+
+fn installed_identities() -> Result<BTreeSet<String>, String> {
+    Ok(installed().map_err(|e| e.to_string())?.into_iter()
+        .map(|(name, version, _, _)| format!("{name}@{version}")).collect())
+}
+
+fn install_transaction<F>(install: F) -> Result<(), String>
+where F: FnOnce() -> Result<(), String> {
+    let before = installed_identities()?;
+    if let Err(error) = install() {
+        let after = installed_identities().unwrap_or_default();
+        let mut rollback_errors = Vec::new();
+        for identity in after.difference(&before) {
+            if let Some((name, version)) = identity.split_once('@') {
+                let path = package_dir(name, version);
+                if let Err(e) = fs::remove_dir_all(&path) {
+                    if path.exists() { rollback_errors.push(format!("{identity}: {e}")); }
+                }
+            }
+        }
+        if rollback_errors.is_empty() { return Err(format!("{error}\nTransaction rolled back; previously installed packages were preserved.")); }
+        return Err(format!("{error}\nRollback incomplete: {}", rollback_errors.join("; ")));
+    }
+    Ok(())
+}
+
+fn install_registry_transaction(release: &RegistryPackage, index: &RegistryIndex) -> Result<(), String> {
+    let mut visiting = BTreeSet::new();
+    let mut checked = BTreeSet::new();
+    let mut plan = Vec::new();
+    preflight_release(release, index, &mut visiting, &mut checked, &mut plan)?;
+    println!("Install plan (dependencies first):");
+    for item in &plan { println!("  + {item}"); }
+    install_transaction(|| {
+        let mut visiting = BTreeSet::new();
+        install_registry_release(release, &mut visiting, index)
+    })
+}
+
 fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&RegistryIndex>) -> Result<(), String> {
     let manifest = read_manifest(source)?;
     let name = manifest.package.name.clone(); let version = manifest.package.version.clone();
@@ -435,8 +583,7 @@ pub(crate) fn tui_install(name: &str, version: &str) -> Result<(), String> {
     if !valid_name(name) { return Err("invalid package name".into()); }
     let index = fetch_index()?;
     let release = choose_version(&index, name, version)?;
-    let mut visiting = BTreeSet::new();
-    install_registry_release(&release, &mut visiting, &index)
+    install_registry_transaction(&release, &index)
 }
 
 pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
@@ -475,13 +622,13 @@ fn main() {
             let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
             let result = if Path::new(source).is_dir() {
-                let idx = fetch_index().ok(); install_local(Path::new(source), &mut visiting, idx.as_ref())
+                let idx = fetch_index().ok(); let mut checked = BTreeSet::new(); let mut plan = Vec::new(); preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?; println!("Install plan (dependencies first):\\n  {}", plan.join("\\n  ")); install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
             } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
                 install_git(source, &mut visiting)
             } else {
                 let (name, req) = source.split_once('@').unwrap_or((source, "*"));
                 if !valid_name(name) { Err("invalid package name".into()) }
-                else { (|| -> Result<(), String> { let idx = fetch_index()?; let release = choose_version(&idx, name, req)?; install_registry_release(&release, &mut visiting, &idx) })() }
+                else { (|| -> Result<(), String> { let idx = fetch_index()?; let release = choose_version(&idx, name, req)?; install_registry_transaction(&release, &idx) })() }
             };
             result.unwrap_or_else(|e| fail(e));
         }
