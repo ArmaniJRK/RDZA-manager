@@ -11,6 +11,11 @@ on:
       - main
       - fix/archive-security
   workflow_dispatch:
+    inputs:
+      nikto_target:
+        description: "Authorized HTTP/HTTPS test target (optional; e.g. https://staging.example.test)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -47,9 +52,11 @@ jobs:
           rustc --version
           cargo --version
       - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Dependency security audit
         run: |
-          cargo fmt --all
-          cargo fmt --all -- --check
+          cargo install cargo-audit --locked
+          cargo audit
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests
@@ -83,6 +90,36 @@ jobs:
               rustc --version
               cargo --version
               clang --version
+              cargo fmt --all -- --check
               cargo test --all-targets
               cargo build --release
             '
+
+  nikto-http-scan:
+    name: Optional Nikto HTTP/HTTPS scan
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.nikto_target != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Nikto
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes nikto
+      - name: Scan authorized target
+        env:
+          RDZA_NIKTO_TARGET: ${{ inputs.nikto_target }}
+        run: |
+          set -eu
+          case "$RDZA_NIKTO_TARGET" in
+            http://*|https://*) ;;
+            *) echo "Target must be an explicit HTTP/HTTPS URL"; exit 2 ;;
+          esac
+          nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
+      - name: Upload Nikto report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikto-report
+          path: nikto-report.json
+          if-no-files-found: warn
+          retention-days: 14
