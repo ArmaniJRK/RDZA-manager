@@ -1,9 +1,9 @@
 [package]
-name = "rdza"
+name = "cola"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
-description = "RDZA cross-platform package and application manager"
+description = "COLA cross-platform package and application manager"
 license = "MIT"
 
 [[bin]]
