@@ -624,7 +624,11 @@ fn repository_command(args: &[String]) -> Result<(), String> {
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
     if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
     if config.get("registries").is_none() {
-        config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(Default::default()));
+        let mut initial = toml::map::Map::new();
+        if let Some(legacy) = config.get("registry").and_then(toml::Value::as_str) {
+            initial.insert("default".into(), toml::Value::String(legacy.to_string()));
+        }
+        config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(initial));
     }
     let registries = config.get_mut("registries").and_then(toml::Value::as_table_mut)
         .ok_or("[registries] must be a TOML table")?;
