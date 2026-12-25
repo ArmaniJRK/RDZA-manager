@@ -240,9 +240,24 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
-fn temp_dir(label: &str) -> PathBuf {
+fn temp_dir(label: &str) -> Result<PathBuf, String> {
+    let base = ensure_storage_dir(&root().join("tmp"))?;
+    let safe_label = if valid_name(label) { label } else { "package" };
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
+    let path = base.join(format!("{safe_label}-{}-{nonce}", process::id()));
+    fs::create_dir(&path).map_err(|e| format!("cannot create private temporary directory: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot restrict temporary directory permissions: {e}"))?;
+    }
+    let canonical = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !canonical.starts_with(&base) {
+        let _ = fs::remove_dir_all(&canonical);
+        return Err("temporary directory escaped RDZA storage".into());
+    }
+    Ok(canonical)
 }
 #[derive(Clone, Copy)]
 enum ArchiveCompression { Tar, Gzip, Xz, Zstd }
@@ -579,7 +594,7 @@ fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<S
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
     if expected.len() != 64 || sha256(&bytes) != expected { return Err(format!("SHA-256 verification failed for {} {}", release.name, release.version)); }
-    let temp = temp_dir(&release.name); let _ = fs::remove_dir_all(&temp);
+    let temp = temp_dir(&release.name)?;
     unpack_archive(&bytes, &temp)?;
     let manifest = read_manifest(&temp)?;
     if manifest.package.name != release.name || manifest.package.version != release.version {
@@ -591,7 +606,7 @@ fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<S
 }
 fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String> {
     valid_https_url(url).map_err(|_| "Git package sources must use HTTPS without embedded credentials".to_string())?;
-    let temp = temp_dir("git-package"); let _ = fs::remove_dir_all(&temp);
+    let temp = temp_dir("git-package")?;
     let status = Command::new("git").args(["-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "-c", "protocol.ssh.allow=never",
         "clone", "--depth", "1", "--no-recurse-submodules", url, temp.to_str().ok_or("invalid temporary path")?]).status()
         .map_err(|e| format!("cannot start git: {e}"))?;
