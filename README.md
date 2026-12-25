@@ -20,6 +20,7 @@ rdza update [PAKIET]           # alias: upgrade; bez nazwy aktualizuje wszystkie
 rdza search <TEKST>
 rdza info <PAKIET>             # alias: show
 rdza list                      # alias: ls
+rdza refresh                   # pobierz aktualne metadane rejestru
 rdza download <PAKIET[@WERSJA]>
 rdza outdated
 rdza check

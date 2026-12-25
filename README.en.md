@@ -20,6 +20,7 @@ rdza update [PACKAGE]          # alias: upgrade; without a name updates all
 rdza search <TEXT>
 rdza info <PACKAGE>            # alias: show
 rdza list                      # alias: ls
+rdza refresh                   # fetch current registry metadata
 rdza download <PACKAGE[@VERSION]>
 rdza outdated
 rdza check
