@@ -1044,7 +1044,7 @@ fn runtime_doctor() -> Result<(), String> {
         if lzma { println!("[OK] liblzma development files"); }
         else { println!("[MISSING] liblzma development files (needed by xz2)"); missing.push("liblzma"); }
     }
-    println!("Optional application runtimes:");
+    println!("Optional application runtimes and build tools:");
     for tool in ["python3", "node", "npm", "java", "kotlinc", "cmake", "make"] {
         println!("[{}] {tool}", if command_available(tool) { "OK" } else { "OPTIONAL / NOT FOUND" });
     }
