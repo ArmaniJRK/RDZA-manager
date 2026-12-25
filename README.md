@@ -67,6 +67,8 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 
 ## Bezpieczeństwo i ograniczenia
 
-RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
+RDZA jest menedżerem pakietów i to jego polecenia (`rdza install`, `rdza update`, `rdza remove`) służą do zarządzania pakietami. Cargo jest używane wyłącznie do budowania i testowania kodu RDZA oraz — gdy manifest pakietu Rust tego wymaga — do kompilacji aplikacji Rust.
+
+RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks. Pipeline wykonuje testy i audyt zależności Rust; opcjonalny Nikto skanuje wyłącznie wskazany, autoryzowany endpoint HTTP/HTTPS.
 
 Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
