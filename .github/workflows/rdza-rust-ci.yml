@@ -99,6 +99,34 @@ jobs:
             cargo build --release
           '
 
+  maltego-integration:
+    name: Maltego transform integration tests
+    needs: [rust-and-odrdza, chimera-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: integrations/maltego/requirements.txt
+      - name: Install Maltego transform SDK
+        run: python -m pip install --disable-pip-version-check -r integrations/maltego/requirements.txt
+      - name: Test COLA Maltego transforms
+        working-directory: integrations/maltego
+        run: |
+          python -m unittest -v
+          python -c "import transform; print('COLA Maltego transform loaded')"
+
   nikto-http-scan:
     name: Nikto scan (authorized staging target only)
     needs: [rust-and-odrdza, chimera-linux]
