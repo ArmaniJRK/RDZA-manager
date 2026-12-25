@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: rdza-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   rust-and-odrdza:
@@ -53,6 +53,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Rust dependency vulnerability audit
         run: |
+          cargo generate-lockfile
           cargo install cargo-audit --locked
           cargo audit
       - name: Static analysis
@@ -84,7 +85,7 @@ jobs:
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work chimeralinux/chimera:latest sh -ec '
             apk update
-            apk add rust cargo clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
+            apk add rust cargo rustfmt clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
             cargo fmt --all -- --check
             cargo test --all-targets
             cargo build --release
