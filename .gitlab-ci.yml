@@ -8,8 +8,14 @@ cargo-test:
   script:
     - cargo test --all-targets
     - cargo build --release
-    - ./target/release/rdza build --system odrdza
-    - ./target/release/rdza clean --system odrdza
+    - ./target/release/rdza odrdza deps
+    - ./target/release/rdza odrdza configure
+    - ./target/release/rdza odrdza build
+    - ./target/release/rdza odrdza test
+    - ./target/release/rdza odrdza check
+    - ./target/release/rdza odrdza package
+    - ./target/release/rdza odrdza clean
+    - ./target/release/rdza check
   cache:
     key: cargo-$CI_COMMIT_REF_SLUG
     paths:

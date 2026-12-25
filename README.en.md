@@ -11,22 +11,26 @@ cargo test
 cargo build --release
 ```
 
-## Commands
+## RDZA package-manager commands
 
 ```sh
-rdza init my-app
-rdza install ./my-app
-rdza install https://gitlab.com/group/package.git
-rdza install my-library@^1.2
-rdza search editor
-rdza info my-library
-rdza list
-rdza update
-rdza update my-library
-rdza run my-app --help
-rdza remove my-app
+rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>
+rdza remove <PACKAGE>          # alias: uninstall
+rdza update [PACKAGE]          # alias: upgrade; without a name updates all
+rdza search <TEXT>
+rdza info <PACKAGE>            # alias: show
+rdza list                      # alias: ls
+rdza download <PACKAGE[@VERSION]>
+rdza outdated
+rdza check
+rdza freeze
+rdza cache list
+rdza cache clean
+rdza run <APP> [ARGS...]
 rdza registry
 ```
+
+download verifies an archive SHA-256 and stores it in the local cache without installing it. check verifies that installed package dependencies have compatible installed versions. freeze prints installed packages as name==version.
 
 ## Package manifest
 
@@ -77,30 +81,22 @@ RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard
 
 Publisher signatures, a complete lockfile, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
 
-## Build subsystem: rdza-build
+## Build backends
 
-RDZA includes the `rdza-build` module, exposing unified project build and clean commands. The backend is auto-detected from project files or selected explicitly.
+RDZA supports Cargo, CMake, Make, npm, Python, Gradle/Kotlin and OdRdza. OdRdza is a configurable backend described in OdRdza.rdza.
 
 ```sh
-rdza build
-rdza build --system cmake
-rdza build --system make
-rdza build --system cargo
-rdza build --system npm
-rdza build --system python
-rdza build --system gradle
-rdza clean
-rdza clean --system cmake
-rdza build --dir ./path/to/project
+rdza build                         # auto-detect
+rdza build --system odrdza
+rdza odrdza deps
+rdza odrdza configure
+rdza odrdza build
+rdza odrdza test
+rdza odrdza check
+rdza odrdza install
+rdza odrdza package
+rdza odrdza clean
+rdza odrdza rebuild
 ```
 
-Supported backends: Cargo, CMake, Make, npm, Python and Gradle (including Kotlin projects). For CMake, the module configures the `build/` directory and runs a Release build. Arguments after RDZA options are forwarded to the backend.
-
-The backend can be selected in the manifest:
-
-```toml
-[build]
-system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
-```
-
-The module does not install external toolchains automatically. The required tool (such as `cmake`, `make`, `cargo`, `npm` or `gradle`) must already be available on the system.
+See docs/odrdza.md for the descriptor format.

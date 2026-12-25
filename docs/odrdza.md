@@ -1,50 +1,71 @@
 # OdRdza build backend
 
-OdRdza is a build backend alongside Cargo, CMake, Make, npm, Python and Gradle. It is not RDZA's package manifest. The build descriptor is named OdRdza.rdza and contains the backend's tool requirements, native libraries and ordered build/clean steps.
+OdRdza is a first-class build backend alongside Cargo, CMake, Make, npm, Python and Gradle. It owns the project's build lifecycle and delegates language-specific dependency resolution to the relevant package manager. Its descriptor is OdRdza.rdza; the RDZA package manifest remains rdza.toml.
 
-## Example descriptor
+## Backend command set
 
+| Action | Purpose |
+|---|---|
+| deps | Resolve/fetch project dependencies |
+| configure | Configure the project/toolchain |
+| build | Configure (when defined), then build |
+| test | Run project tests |
+| check | Run static/type/build checks |
+| install | Run the project's install/staging target |
+| package | Create a distributable package |
+| clean | Remove generated build artifacts |
+| rebuild | Clean, then perform the build lifecycle |
+
+Invoke them through rdza odrdza ACTION [--dir DIR]. The regular rdza install command remains the package-manager install command; backend installation is rdza odrdza install.
+
+## Descriptor example
+
+```toml
 [dependencies]
-tools = ["cargo", "rustc"]
-libraries = []
+tools = ["cargo", "rustc", "pkg-config"]
+libraries = ["zlib"]
 steps = [{ program = "cargo", args = ["fetch"] }]
 
+[configure]
+steps = [{ program = "cmake", args = ["-S", ".", "-B", "build"] }]
+
 [build]
-steps = [
-  { program = "cargo", args = ["test", "--all-targets"] },
-  { program = "cargo", args = ["build", "--release"] }
-]
+steps = [{ program = "cmake", args = ["--build", "build", "--config", "Release"] }]
+
+[test]
+steps = [{ program = "ctest", args = ["--test-dir", "build", "--output-on-failure"] }]
+
+[check]
+steps = [{ program = "cmake", args = ["--build", "build", "--target", "help"] }]
+
+[install]
+steps = [{ program = "cmake", args = ["--install", "build", "--prefix", "stage"] }]
+
+[package]
+steps = [{ program = "tar", args = ["-czf", "package.tar.gz", "stage"] }]
 
 [clean]
-steps = [
-  { program = "cargo", args = ["clean"] }
-]
+steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }]
+```
 
-## Dependency handling
+Only [build] is mandatory. Other action sections are optional; invoking an action without a configured section returns a clear error. For this project's own OdRdza.rdza, the steps use Cargo.
 
-- tools: executable programs that must be available on PATH (for example cargo, cmake, make, npm, python, gradle);
-- libraries: pkg-config package names for native system libraries (for example openssl, zlib, sqlite3);
-- steps: dependency-manager commands run before compilation (for example cargo fetch, npm ci, python -m pip install -r requirements.txt, or ./gradlew --refresh-dependencies);
-- every program used by a build or clean step is also checked;
-- if libraries are declared, pkg-config/pkgconf must be installed;
-- missing dependencies stop the build with an actionable error.
+## Dependency and library handling
 
-The RDZA manager itself uses Rust crates already declared in Cargo.toml (reqwest with rustls, serde, serde_json, toml, semver, flate2, tar and sha2); it does not need extra system libraries for those crates. OdRdza verifies project prerequisites but does not silently install host packages. Installation differs between Termux, Debian/Ubuntu, Fedora, Arch, macOS and Windows; use the relevant system package manager.
+- [dependencies].tools: required executable tools found on PATH (for example cargo, rustc, cmake, make, npm, python, gradle, pkg-config).
+- [dependencies].libraries: native library names resolved by pkg-config or pkgconf (for example openssl, zlib, sqlite3).
+- [dependencies].steps: dependency preparation commands, such as cargo fetch, npm ci, python -m pip install -r requirements.txt, or ./gradlew --refresh-dependencies.
 
-## Dependency resolution
+Each tool used by a step is checked before the action starts. Native library flags are exported as ODRDZA_CFLAGS and ODRDZA_LIBS, and appended to CFLAGS, CPPFLAGS, CXXFLAGS, LDFLAGS and LIBS for build steps. A step's own env values override these defaults.
 
-Dependency preparation steps are declared in [dependencies]. They run before build steps and use the same safe command/argument model. OdRdza delegates language-specific packages to the matching package manager rather than duplicating Cargo, npm, pip or Gradle dependency resolution.
+OdRdza checks prerequisites but does not silently install host packages. Install operating-system libraries with the platform package manager. Language dependencies are delegated to Cargo, npm, pip, Gradle or another tool via [dependencies].steps.
 
-## Build steps
+## Step format and safety
 
-Each step has a program, an argument array, and optional working directory and environment:
+Each step contains a program, an argument array, and optional cwd and env values:
 
+```toml
 { program = "cargo", args = ["build", "--release"], cwd = ".", env = { RUST_BACKTRACE = "1" } }
+```
 
-Arguments are passed directly without shell expansion. Step working directories must remain inside the project tree. Steps run in order; a failing step stops the pipeline. Extra arguments passed to rdza build are appended to the final configured step.
-
-## Commands
-
-- rdza build (auto-detect OdRdza.rdza)
-- rdza build --system odrdza
-- rdza clean --system odrdza
+Programs are invoked directly without a shell. Arguments are not shell-expanded. A step's working directory must remain inside the project directory. Steps run in order; a failing step stops that action. Extra arguments passed to rdza odrdza ACTION are appended to the last step.

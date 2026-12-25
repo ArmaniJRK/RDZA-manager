@@ -1,8 +1,8 @@
 # Changelog
 
 ## Unreleased
-- Add OdRdza as a build backend with declared tool and native-library prerequisites and ordered build/clean steps.
-- Keep package manifests separate from the OdRdza build descriptor.
+- Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.
+- Add RDZA package commands: download, outdated, check, freeze and cache management; add apt/pip-style aliases.
 
 - Extracted the RDZA Rust package manager into its own repository.
 - Added the `rdza-build` module with `rdza build` and `rdza clean` commands.

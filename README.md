@@ -11,22 +11,26 @@ cargo test
 cargo build --release
 ```
 
-## Polecenia
+## Polecenia menedżera pakietów RDZA
 
 ```sh
-rdza init my-app
-rdza install ./my-app
-rdza install https://gitlab.com/group/package.git
-rdza install my-library@^1.2
-rdza search editor
-rdza info my-library
-rdza list
-rdza update
-rdza update my-library
-rdza run my-app --help
-rdza remove my-app
+rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>
+rdza remove <PAKIET>          # alias: uninstall
+rdza update [PAKIET]           # alias: upgrade; bez nazwy aktualizuje wszystkie
+rdza search <TEKST>
+rdza info <PAKIET>             # alias: show
+rdza list                      # alias: ls
+rdza download <PAKIET[@WERSJA]>
+rdza outdated
+rdza check
+rdza freeze
+rdza cache list
+rdza cache clean
+rdza run <APLIKACJA> [ARGUMENTY...]
 rdza registry
 ```
+
+download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja.
 
 ## Manifest pakietu
 
@@ -77,30 +81,22 @@ RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki sym
 
 Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
 
-## Podsystem budowania: rdza-build
+## Backendy budowania
 
-RDZA zawiera moduł `rdza-build`, który udostępnia wspólne polecenia budowania i czyszczenia projektu. Backend jest wykrywany automatycznie na podstawie plików projektu albo jawnie wybierany.
+RDZA obsługuje Cargo, CMake, Make, npm, Python, Gradle/Kotlin oraz OdRdza. OdRdza to konfigurowalny backend opisany w pliku OdRdza.rdza.
 
 ```sh
-rdza build
-rdza build --system cmake
-rdza build --system make
-rdza build --system cargo
-rdza build --system npm
-rdza build --system python
-rdza build --system gradle
-rdza clean
-rdza clean --system cmake
-rdza build --dir ./ścieżka/do/projektu
+rdza build                         # autodetekcja
+rdza build --system odrdza
+rdza odrdza deps
+rdza odrdza configure
+rdza odrdza build
+rdza odrdza test
+rdza odrdza check
+rdza odrdza install
+rdza odrdza package
+rdza odrdza clean
+rdza odrdza rebuild
 ```
 
-Obsługiwane backendy: Cargo, CMake, Make, npm, Python oraz Gradle (w tym projekty Kotlin). Dla CMake moduł konfiguruje katalog `build/`, a następnie uruchamia kompilację Release. Argumenty po opcjach RDZA są przekazywane do backendu.
-
-Można ustawić backend w manifeście:
-
-```toml
-[build]
-system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
-```
-
-Moduł nie instaluje automatycznie zewnętrznych toolchainów. Wymagane narzędzie (np. `cmake`, `make`, `cargo`, `npm` lub `gradle`) musi być dostępne w systemie.
+Szczegóły: docs/odrdza.md.
