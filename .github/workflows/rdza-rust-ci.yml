@@ -1,4 +1,4 @@
-name: RDZA + OdRdza Security CI
+name: COLA + OdRdza Security CI
 
 on:
   push:
@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   rust-and-odrdza:
-    name: RDZA and OdRdza tests / hardened build
+    name: COLA and OdRdza tests / hardened build
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
@@ -68,10 +68,10 @@ jobs:
         run: cargo test --all-targets
       - name: Hardened release build
         run: cargo build --release
-      - name: Verify RDZA CLI and OdRdza command registration
+      - name: Verify COLA CLI and OdRdza command registration
         run: |
-          ./target/release/rdza --help
-          ./target/release/rdza odrdza --help
+          ./target/release/cola --help
+          ./target/release/cola odrdza --help
 
   chimera-linux:
     name: Chimera Linux compatibility
@@ -100,8 +100,9 @@ jobs:
           '
 
   nikto-http-scan:
-    name: Optional Nikto scan (authorized target only)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.nikto_target != '' }}
+    name: Nikto scan (authorized staging target only)
+    needs: [rust-and-odrdza, chimera-linux]
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.nikto_target != '') || (github.event_name == 'push' && secrets.NIKTO_TARGET != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -112,13 +113,13 @@ jobs:
       - name: Validate target
         id: target
         env:
-          RDZA_NIKTO_TARGET: ${{ inputs.nikto_target }}
+          COLA_NIKTO_TARGET: ${{ inputs.nikto_target || secrets.NIKTO_TARGET }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
           from urllib.parse import urlsplit
 
-          raw = os.environ.get("RDZA_NIKTO_TARGET", "").strip()
+          raw = os.environ.get("COLA_NIKTO_TARGET", "").strip()
           if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
               raise SystemExit("Control characters are not allowed in the target")
           parsed = urlsplit(raw)
