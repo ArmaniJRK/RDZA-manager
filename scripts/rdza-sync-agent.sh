@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RDZA three-node sync agent: local Termux <-> GitHub <-> GitLab.
+# COLA three-node sync agent: local Termux <-> GitHub <-> GitLab.
 # Fast-forward only. Never force-push, delete refs, or merge unrelated histories.
 set -Eeuo pipefail
 
@@ -8,7 +8,7 @@ GITHUB_REMOTE="${RDZA_GITHUB_REMOTE:-github}"
 GITLAB_REMOTE="${RDZA_GITLAB_REMOTE:-gitlab}"
 INTERVAL="${RDZA_SYNC_INTERVAL:-20}"
 ROOT="${RDZA_LOCAL_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-STATE="${RDZA_SYNC_STATE:-$HOME/.local/state/rdza-sync-agent-live}"
+STATE="${COLA_SYNC_STATE:-$HOME/.local/state/cola-sync-agent-live}"
 LOG="$STATE/agent.log"
 LOCK="$STATE/lock"
 
@@ -31,8 +31,6 @@ CURRENT="$(git branch --show-current)"
 git remote get-url "$GITHUB_REMOTE" >/dev/null 2>&1 || die "missing Git remote: $GITHUB_REMOTE"
 git remote get-url "$GITLAB_REMOTE" >/dev/null 2>&1 || die "missing Git remote: $GITLAB_REMOTE"
 
-LOCAL_FORMAT="$(git rev-parse --show-object-format)"
-[[ "$LOCAL_FORMAT" == "sha256" ]] || die "expected local SHA-256 object format; got $LOCAL_FORMAT"
 
 # Auto-commit only project source, docs and CI configuration. Secrets, keys,
 # build outputs and arbitrary untracked files are never staged.
@@ -42,7 +40,7 @@ commit_allowlisted_changes() {
   for p in "${paths[@]}"; do [[ -e "$p" ]] && existing+=("$p"); done
   (("${#existing[@]}" == 0)) && return 0
   git add -A -- "${existing[@]}" || return 1
-  git reset -q -- ':(glob)**/.env' ':(glob)**/.env.*' ':(glob)**/*.pem' ':(glob)**/*.key' ':(glob)**/*.p12' ':(glob)**/*.pfx' ':(glob)**/*.jks' ':(glob)**/*keystore*' ':(glob)**/*secret*' ':(glob)**/*credentials*' ':(glob)**/target/**' ':(glob)**/dist/**' 2>/dev/null || true
+  git reset -q -- .env .env.* ':(glob)**/.env' ':(glob)**/.env.*' ':(glob)**/*.pem' ':(glob)**/*.key' ':(glob)**/*.p12' ':(glob)**/*.pfx' ':(glob)**/*.jks' ':(glob)**/*keystore*' ':(glob)**/*secret*' ':(glob)**/*credentials*' ':(glob)**/target/**' ':(glob)**/dist/**' 2>/dev/null || true
   if ! git diff --cached --quiet; then
     git -c user.name="RDZA Sync Agent" -c user.email="rdza-sync-agent@users.noreply.github.com" \
       commit -m "chore(sync-agent): commit allowlisted project changes" || return 1
@@ -60,7 +58,7 @@ remote_head() {
   line="$(git ls-remote --heads "$remote" "refs/heads/$BRANCH" 2>/dev/null)" || return 1
   oid="${line%%[[:space:]]*}"
   [[ -n "$oid" ]] || return 2
-  [[ "${#oid}" == 64 ]] || return 3
+  git cat-file -e "$oid^{commit}" 2>/dev/null || return 3
   printf '%s' "$oid"
 }
 
@@ -88,7 +86,7 @@ sync_cycle() {
     }
     ref="refs/remotes/$remote/$BRANCH"
     oid="$(git rev-parse "$ref")"
-    [[ "${#oid}" == 64 ]] || { log "$remote returned a non-SHA-256 ref"; return 1; }
+    git cat-file -e "$oid^{commit}" 2>/dev/null || { log "$remote returned an invalid commit object"; return 1; }
     if git merge-base --is-ancestor HEAD "$ref"; then
       git merge --ff-only "$ref" || return 1
       log "fast-forwarded local branch from $remote"
@@ -109,7 +107,7 @@ sync_cycle() {
   log "cycle complete; all three branch tips are synchronized"
 }
 
-log "starting three-repository agent on $BRANCH; interval=${INTERVAL}s"
+log "starting COLA three-repository agent on $BRANCH; interval=${INTERVAL}s"
 while true; do
   if [[ -e "$STATE/stop" ]]; then
     rm -f "$STATE/stop"
