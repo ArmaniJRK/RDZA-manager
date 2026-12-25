@@ -362,6 +362,7 @@ fn show_history() -> Result<(), String> {
 
 fn install_transaction<F>(install: F) -> Result<(), String>
 where F: FnOnce() -> Result<(), String> {
+    let _lock = TransactionLock::acquire()?;
     let before = installed_identities()?;
     if let Err(error) = install() {
         let after = installed_identities().unwrap_or_default();
@@ -374,9 +375,14 @@ where F: FnOnce() -> Result<(), String> {
                 }
             }
         }
-        if rollback_errors.is_empty() { return Err(format!("{error}\nTransaction rolled back; previously installed packages were preserved.")); }
+        if rollback_errors.is_empty() {
+            return Err(format!("{error}\nTransaction rolled back; previously installed packages were preserved."));
+        }
         return Err(format!("{error}\nRollback incomplete: {}", rollback_errors.join("; ")));
     }
+    let after = installed_identities()?;
+    let added: Vec<String> = after.difference(&before).cloned().collect();
+    if !added.is_empty() { let _ = append_history("install", &added); }
     Ok(())
 }
 
