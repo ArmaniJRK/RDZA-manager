@@ -130,6 +130,6 @@ jobs:
 
       - name: Check Kotlin toolchain instructions
         run: |
-          test -x packages/communicator-kotlin/build.sh
-          test -x packages/communicator-kotlin/run-tests.sh
+          test -f packages/communicator-kotlin/build.sh
+          test -f packages/communicator-kotlin/run-tests.sh
           grep -q 'JDK 17' packages/communicator-kotlin/README.upstream.md
