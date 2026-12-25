@@ -75,6 +75,7 @@ Rust dependencies are declared in `Cargo.toml`:
 - `flate2`, `tar` — `.tar.gz` archives.
 - `sha2` — SHA-256 verification.
 - `tempfile` — isolated test directories.
+- `crossterm` — keyboard input, colors and terminal modes for RDZA TUI.
 
 ## OdRdza build backend
 

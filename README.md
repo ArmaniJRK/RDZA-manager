@@ -75,6 +75,7 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 - `flate2`, `tar` — archiwa `.tar.gz`.
 - `sha2` — weryfikacja SHA-256.
 - `tempfile` — izolowane katalogi w testach.
+- `crossterm` — obsługa klawiatury, kolorów i trybu terminalowego dla RDZA TUI.
 
 ## Backend budowania OdRdza
 

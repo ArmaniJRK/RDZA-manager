@@ -180,3 +180,25 @@ pub fn run() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(name: &str, installed: bool) -> TuiPackage {
+        TuiPackage {
+            name: name.into(),
+            version: "1.0.0".into(),
+            description: format!("{name} package"),
+            installed,
+        }
+    }
+
+    #[test]
+    fn filters_by_name_and_installed_state() {
+        let items = vec![item("alpha", true), item("beta", false)];
+        assert_eq!(filtered(&items, "alp", false).len(), 1);
+        assert_eq!(filtered(&items, "", true).len(), 1);
+        assert_eq!(filtered(&items, "beta", true).len(), 0);
+    }
+}

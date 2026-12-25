@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add an aptitude-style interactive terminal package manager (RDZA TUI) with search, installed-only view, refresh, install and confirmed removal.
+
 - Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.
 - Add RDZA package commands: download, outdated, check, freeze and cache management; add apt/pip-style aliases.
 
