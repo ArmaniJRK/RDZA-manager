@@ -9,7 +9,7 @@ use std::{
     io::{self, Read},
     path::{Component, Path, PathBuf},
     process::{self, Command},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Deserialize, Clone)]
@@ -83,7 +83,65 @@ fn root() -> PathBuf {
         .unwrap_or_else(|| fail("cannot locate home directory"))
 }
 fn packages_dir() -> PathBuf { root().join("packages") }
-fn package_dir(name: &str, version: &str) -> PathBuf { packages_dir().join(name).join(version) }
+fn ensure_storage_dir(path: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(path).map_err(|e| format!("cannot create storage directory {}: {e}", path.display()))?;
+    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(format!("unsafe storage directory: {}", path.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot restrict storage permissions: {e}"))?;
+    }
+    fs::canonicalize(path).map_err(|e| e.to_string())
+}
+fn package_dir(name: &str, version: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) { return Err("invalid package name".into()); }
+    Version::parse(version).map_err(|_| "invalid package version".to_string())?;
+    let home = ensure_storage_dir(&root())?;
+    let base = ensure_storage_dir(&home.join("packages"))?;
+    let parent = base.join(name);
+    fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let metadata = fs::symlink_metadata(&parent).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(format!("unsafe package directory: {}", parent.display()));
+    }
+    let canonical_parent = fs::canonicalize(&parent).map_err(|e| e.to_string())?;
+    if !canonical_parent.starts_with(&base) {
+        return Err("package directory escapes RDZA storage".into());
+    }
+    let destination = canonical_parent.join(version);
+    if let Ok(metadata) = fs::symlink_metadata(&destination) {
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(format!("unsafe package destination: {}", destination.display()));
+        }
+    }
+    Ok(destination)
+}
+const MAX_DOWNLOAD_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 50_000;
+const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
+fn valid_https_url(value: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(value).map_err(|e| format!("invalid URL: {e}"))?;
+    if url.scheme() != "https" || url.host_str().is_none()
+        || !url.username().is_empty() || url.password().is_some()
+    {
+        return Err("only HTTPS URLs without embedded credentials are allowed".into());
+    }
+    Ok(url)
+}
+fn valid_relative_entrypoint(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    if value.is_empty() || value.contains('\\') || value.chars().any(char::is_control)
+        || path.is_absolute()
+        || path.components().any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return Err("application.entrypoint must be a safe relative path".into());
+    }
+    Ok(path.to_path_buf())
+}
 fn config_path() -> PathBuf { root().join("config.toml") }
 fn registry_url() -> String {
     if let Ok(url) = env::var("RDZA_REGISTRY") { return url; }
@@ -91,7 +149,15 @@ fn registry_url() -> String {
         .and_then(|m| m.get("registry").cloned())
         .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
 }
-fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
+fn client() -> Client {
+    Client::builder()
+        .user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap_or_else(|e| fail(e))
+}
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let text = fs::read_to_string(path.join("rdza.toml")).map_err(|e| format!("{}: {e}", path.join("rdza.toml").display()))?;
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
