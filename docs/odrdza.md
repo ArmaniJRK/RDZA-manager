@@ -29,7 +29,7 @@ Package dependencies, application metadata and build backend selection live in o
 ## Create a manifest
 
 ```sh
-rdza odrdza init [DIR]
+rdza init [DIR]
 ```
 
 ## Language

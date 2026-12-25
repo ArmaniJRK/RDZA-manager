@@ -214,7 +214,7 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
     let identity = format!("{name}@{version}");
     if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
     let dest = package_dir(&name, &version);
-    if dest.exists() { println!("Already installed: {identity}"); return Ok(()); }
+    if dest.exists() { println!("{}", odrdza::tr("already_installed", &identity)); return Ok(()); }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
         let idx = match index { Some(i) => i, None => return Err(format!("{identity} has dependencies; a registry index is required")) };
@@ -231,7 +231,7 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
             .map_err(|e| format!("cannot start cargo build: {e}"))?;
         if !status.success() { let _ = fs::remove_dir_all(&dest); return Err(format!("Cargo build failed for {identity}")); }
     }
-    println!("Installed {identity} [{}]", manifest.package.kind);
+    println!("{} [{}]", odrdza::tr("installed", &identity), manifest.package.kind);
     visiting.remove(&identity);
     Ok(())
 }
@@ -326,7 +326,7 @@ fn main() {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
             if !valid_name(name) { fail("invalid package name"); }
             let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("Removed {name}");
+            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("{}", odrdza::tr("removed", name));
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
@@ -345,7 +345,7 @@ fn main() {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
-        "registry" => println!("Registry: {}", registry_url()),
+        "registry" => println!("{}", odrdza::tr("registry", &registry_url())),
         "run" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));

@@ -20,6 +20,14 @@ pub fn tr(key: &str, value: &str) -> String {
     let template = match (language(), key) {
         ("pl", "created_manifest") => "Utworzono manifest OdRdza: {}",
         ("en", "created_manifest") => "Created OdRdza manifest: {}",
+        ("pl", "installed") => "Zainstalowano pakiet: {}",
+        ("en", "installed") => "Installed package: {}",
+        ("pl", "removed") => "Usunięto pakiet: {}",
+        ("en", "removed") => "Removed package: {}",
+        ("pl", "already_installed") => "Pakiet jest już zainstalowany: {}",
+        ("en", "already_installed") => "Already installed: {}",
+        ("pl", "registry") => "Rejestr pakietów: {}",
+        ("en", "registry") => "Package registry: {},
         (_, _) => "{}",
     };
     template.replace("{}", value)
