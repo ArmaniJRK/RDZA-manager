@@ -89,7 +89,7 @@ fn draw(
     }
     let prompt = if searching { format!(" Search: {query}_") } else { format!(" {status}") };
     queue!(out, SetForegroundColor(Color::DarkGrey), Print(prompt), ResetColor)?;
-    out.flush().map_err(|e| e.to_string())
+    out.flush()
 }
 
 pub fn run() -> Result<(), String> {
