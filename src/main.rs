@@ -45,7 +45,9 @@ struct Application {
     runtime: Option<String>,
 }
 #[derive(Debug, Deserialize)]
-struct RegistryIndex { packages: Vec<RegistryPackage> }
+struct RegistryIndex {
+    packages: Vec<RegistryPackage>,
+}
 #[derive(Debug, Deserialize, Clone)]
 struct RegistryPackage {
     name: String,
@@ -72,101 +74,218 @@ fn target_for(arch: &str, os: &str) -> &'static str {
         _ => "unsupported-target",
     }
 }
-fn host_target() -> &'static str { target_for(env::consts::ARCH, env::consts::OS) }
-fn default_kind() -> String { "library".into() }
-fn default_language() -> String { "rust".into() }
-fn fail(message: impl std::fmt::Display) -> ! { eprintln!("rdza: {message}"); process::exit(1); }
-fn valid_name(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
+fn host_target() -> &'static str {
+    target_for(env::consts::ARCH, env::consts::OS)
+}
+fn default_kind() -> String {
+    "library".into()
+}
+fn default_language() -> String {
+    "rust".into()
+}
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("rdza: {message}");
+    process::exit(1);
+}
+fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
 fn root() -> PathBuf {
-    env::var_os("RDZA_HOME").map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).map(|p| p.join(".rdza")))
+    env::var_os("RDZA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME")
+                .or_else(|| env::var_os("USERPROFILE"))
+                .map(PathBuf::from)
+                .map(|p| p.join(".rdza"))
+        })
         .unwrap_or_else(|| fail("cannot locate home directory"))
 }
-fn packages_dir() -> PathBuf { root().join("packages") }
-fn package_dir(name: &str, version: &str) -> PathBuf { packages_dir().join(name).join(version) }
-fn config_path() -> PathBuf { root().join("config.toml") }
-fn registry_url() -> String {
-    if let Ok(url) = env::var("RDZA_REGISTRY") { return url; }
-    fs::read_to_string(config_path()).ok().and_then(|s| toml::from_str::<BTreeMap<String, String>>(&s).ok())
-        .and_then(|m| m.get("registry").cloned())
-        .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
+fn packages_dir() -> PathBuf {
+    root().join("packages")
 }
-fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
+fn package_dir(name: &str, version: &str) -> PathBuf {
+    packages_dir().join(name).join(version)
+}
+fn config_path() -> PathBuf {
+    root().join("config.toml")
+}
+fn registry_url() -> String {
+    if let Ok(url) = env::var("RDZA_REGISTRY") {
+        return url;
+    }
+    fs::read_to_string(config_path())
+        .ok()
+        .and_then(|s| toml::from_str::<BTreeMap<String, String>>(&s).ok())
+        .and_then(|m| m.get("registry").cloned())
+        .unwrap_or_else(|| {
+            "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json"
+                .into()
+        })
+}
+fn client() -> Client {
+    Client::builder()
+        .user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_else(|e| fail(e))
+}
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let text = fs::read_to_string(path.join("rdza.toml")).map_err(|e| format!("{}: {e}", path.join("rdza.toml").display()))?;
+    let text = fs::read_to_string(path.join("rdza.toml"))
+        .map_err(|e| format!("{}: {e}", path.join("rdza.toml").display()))?;
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
-    if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
-    Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
-    if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) { return Err(format!("unsupported package.kind: {}", m.package.kind)); }
+    if !valid_name(&m.package.name) {
+        return Err("invalid package.name".into());
+    }
+    Version::parse(&m.package.version)
+        .map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
+    if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) {
+        return Err(format!("unsupported package.kind: {}", m.package.kind));
+    }
     if !["rust", "python", "node", "kotlin", "c", "native"].contains(&m.package.language.as_str()) {
-        return Err(format!("unsupported package.language: {}", m.package.language));
+        return Err(format!(
+            "unsupported package.language: {}",
+            m.package.language
+        ));
     }
     for (dependency, requirement) in &m.dependencies {
-        if !valid_name(dependency) { return Err(format!("invalid dependency name: {dependency}")); }
-        VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
+        if !valid_name(dependency) {
+            return Err(format!("invalid dependency name: {dependency}"));
+        }
+        VersionReq::parse(requirement)
+            .map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
     }
     if m.package.kind == "application" {
-        let app = m.application.as_ref().ok_or("application packages must declare [application]")?;
+        let app = m
+            .application
+            .as_ref()
+            .ok_or("application packages must declare [application]")?;
         if m.package.language != "rust" && m.package.language != "native" {
-            if app.runtime.as_deref().unwrap_or("").is_empty() { return Err("non-Rust applications must declare application.runtime".into()); }
-            if app.entrypoint.as_deref().unwrap_or("").is_empty() { return Err("non-Rust applications must declare application.entrypoint".into()); }
+            if app.runtime.as_deref().unwrap_or("").is_empty() {
+                return Err("non-Rust applications must declare application.runtime".into());
+            }
+            if app.entrypoint.as_deref().unwrap_or("").is_empty() {
+                return Err("non-Rust applications must declare application.entrypoint".into());
+            }
         }
         if m.package.language == "native" && app.entrypoint.as_deref().unwrap_or("").is_empty() {
             return Err("native applications must declare application.entrypoint".into());
         }
     }
     if m.package.language == "native" {
-        let target = m.package.target.as_deref().ok_or("native packages must declare package.target")?;
+        let target = m
+            .package
+            .target
+            .as_deref()
+            .ok_or("native packages must declare package.target")?;
         let host = host_target();
-        if target != host { return Err(format!("package target '{target}' does not match this system '{host}'")); }
+        if target != host {
+            return Err(format!(
+                "package target '{target}' does not match this system '{host}'"
+            ));
+        }
     }
     Ok(m)
 }
 fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
-        let entry = entry?; let path = entry.path(); let name = entry.file_name();
-        if name == ".git" || name == "target" { continue; }
-        let dest = to.join(name); let ty = entry.file_type()?;
-        if ty.is_symlink() { continue; }
-        if ty.is_dir() { copy_tree(&path, &dest)?; } else if ty.is_file() { fs::copy(&path, &dest)?; }
+        let entry = entry?;
+        let path = entry.path();
+        let name = entry.file_name();
+        if name == ".git" || name == "target" {
+            continue;
+        }
+        let dest = to.join(name);
+        let ty = entry.file_type()?;
+        if ty.is_symlink() {
+            continue;
+        }
+        if ty.is_dir() {
+            copy_tree(&path, &dest)?;
+        } else if ty.is_file() {
+            fs::copy(&path, &dest)?;
+        }
     }
     Ok(())
 }
 fn installed() -> io::Result<Vec<(String, String, String, String)>> {
-    let mut rows = Vec::new(); let base = packages_dir();
-    if !base.exists() { return Ok(rows); }
+    let mut rows = Vec::new();
+    let base = packages_dir();
+    if !base.exists() {
+        return Ok(rows);
+    }
     for p in fs::read_dir(base)? {
-        let p = p?; if !p.file_type()?.is_dir() { continue; }
+        let p = p?;
+        if !p.file_type()?.is_dir() {
+            continue;
+        }
         for v in fs::read_dir(p.path())? {
-            let v = v?; if !v.file_type()?.is_dir() { continue; }
+            let v = v?;
+            if !v.file_type()?.is_dir() {
+                continue;
+            }
             if let Ok(m) = read_manifest(&v.path()) {
-                rows.push((m.package.name, m.package.version, m.package.kind, m.package.description));
+                rows.push((
+                    m.package.name,
+                    m.package.version,
+                    m.package.kind,
+                    m.package.description,
+                ));
             }
         }
     }
-    rows.sort(); Ok(rows)
+    rows.sort();
+    Ok(rows)
 }
 fn download(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = client().get(url).send().map_err(|e| format!("download {url}: {e}"))?
-        .error_for_status().map_err(|e| format!("HTTP error for {url}: {e}"))?;
-    let mut bytes = Vec::new(); response.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let mut response = client()
+        .get(url)
+        .send()
+        .map_err(|e| format!("download {url}: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("HTTP error for {url}: {e}"))?;
+    let mut bytes = Vec::new();
+    response
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     Ok(bytes)
 }
-fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
 fn temp_dir(label: &str) -> PathBuf {
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    root()
+        .join("tmp")
+        .join(format!("{label}-{}-{nonce}", process::id()))
 }
 fn validate_archive(bytes: &[u8]) -> Result<(), String> {
     let decoder = GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
-    let entries = archive.entries().map_err(|e| format!("invalid package archive: {e}"))?;
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("invalid package archive: {e}"))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("invalid package archive entry: {e}"))?;
-        let path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?;
-        if path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
-            return Err(format!("archive path escapes package directory: {}", path.display()));
+        let path = entry
+            .path()
+            .map_err(|e| format!("invalid archive path: {e}"))?;
+        if path.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            return Err(format!(
+                "archive path escapes package directory: {}",
+                path.display()
+            ));
         }
         let kind = entry.header().entry_type();
         if kind.is_symlink() || kind.is_hard_link() {
@@ -180,12 +299,20 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let decoder = GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
-    archive.unpack(dest).map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
+    archive
+        .unpack(dest)
+        .map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
     // Registry archives may have a single top-level directory.
-    let entries: Vec<_> = fs::read_dir(dest).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    let entries: Vec<_> = fs::read_dir(dest)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
     if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
         let nested = entries[0].path();
-        let children: Vec<_> = fs::read_dir(&nested).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        let children: Vec<_> = fs::read_dir(&nested)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
         for child in children {
             let target = dest.join(child.file_name());
             fs::rename(child.path(), target).map_err(|e| e.to_string())?;
@@ -198,166 +325,369 @@ fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
     serde_json::from_slice(&bytes).map_err(|e| format!("invalid registry index JSON: {e}"))
 }
-fn choose_version(index: &RegistryIndex, name: &str, requirement: &str) -> Result<RegistryPackage, String> {
-    let req = VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
-    index.packages.iter().filter(|p| p.name == name)
-        .filter_map(|p| Version::parse(&p.version).ok().filter(|v| req.matches(v)).map(|v| (v,p)))
-        .max_by(|a,b| a.0.cmp(&b.0)).map(|(_,p)| p.clone())
+fn choose_version(
+    index: &RegistryIndex,
+    name: &str,
+    requirement: &str,
+) -> Result<RegistryPackage, String> {
+    let req = VersionReq::parse(requirement)
+        .map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
+    index
+        .packages
+        .iter()
+        .filter(|p| p.name == name)
+        .filter_map(|p| {
+            Version::parse(&p.version)
+                .ok()
+                .filter(|v| req.matches(v))
+                .map(|v| (v, p))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p.clone())
         .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
 }
-fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&RegistryIndex>) -> Result<(), String> {
+fn install_local(
+    source: &Path,
+    visiting: &mut BTreeSet<String>,
+    index: Option<&RegistryIndex>,
+) -> Result<(), String> {
     let manifest = read_manifest(source)?;
-    let name = manifest.package.name.clone(); let version = manifest.package.version.clone();
+    let name = manifest.package.name.clone();
+    let version = manifest.package.version.clone();
     let identity = format!("{name}@{version}");
-    if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
+    if visiting.contains(&identity) {
+        return Err(format!("dependency cycle detected at {identity}"));
+    }
     let dest = package_dir(&name, &version);
-    if dest.exists() { println!("Already installed: {identity}"); return Ok(()); }
+    if dest.exists() {
+        println!("Already installed: {identity}");
+        return Ok(());
+    }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
-        let idx = match index { Some(i) => i, None => return Err(format!("{identity} has dependencies; a registry index is required")) };
+        let idx = match index {
+            Some(i) => i,
+            None => {
+                return Err(format!(
+                    "{identity} has dependencies; a registry index is required"
+                ))
+            }
+        };
         for (dep, requirement) in &manifest.dependencies {
-            if !valid_name(dep) { return Err(format!("invalid dependency name: {dep}")); }
+            if !valid_name(dep) {
+                return Err(format!("invalid dependency name: {dep}"));
+            }
             let release = choose_version(idx, dep, requirement)?;
             install_registry_release(&release, visiting, idx)?;
         }
     }
-    if let Some(parent) = dest.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     copy_tree(source, &dest).map_err(|e| e.to_string())?;
     if manifest.package.kind == "application" && manifest.package.language == "rust" {
-        let status = Command::new("cargo").args(["build", "--release"]).current_dir(&dest).status()
+        let status = Command::new("cargo")
+            .args(["build", "--release"])
+            .current_dir(&dest)
+            .status()
             .map_err(|e| format!("cannot start cargo build: {e}"))?;
-        if !status.success() { let _ = fs::remove_dir_all(&dest); return Err(format!("Cargo build failed for {identity}")); }
+        if !status.success() {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(format!("Cargo build failed for {identity}"));
+        }
     }
     println!("Installed {identity} [{}]", manifest.package.kind);
     visiting.remove(&identity);
     Ok(())
 }
-fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<String>, index: &RegistryIndex) -> Result<(), String> {
+fn install_registry_release(
+    release: &RegistryPackage,
+    visiting: &mut BTreeSet<String>,
+    index: &RegistryIndex,
+) -> Result<(), String> {
     let dest = package_dir(&release.name, &release.version);
-    if dest.exists() { return Ok(()); }
+    if dest.exists() {
+        return Ok(());
+    }
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || sha256(&bytes) != expected { return Err(format!("SHA-256 verification failed for {} {}", release.name, release.version)); }
-    let temp = temp_dir(&release.name); let _ = fs::remove_dir_all(&temp);
+    if expected.len() != 64 || sha256(&bytes) != expected {
+        return Err(format!(
+            "SHA-256 verification failed for {} {}",
+            release.name, release.version
+        ));
+    }
+    let temp = temp_dir(&release.name);
+    let _ = fs::remove_dir_all(&temp);
     unpack_archive(&bytes, &temp)?;
     let manifest = read_manifest(&temp)?;
     if manifest.package.name != release.name || manifest.package.version != release.version {
-        let _ = fs::remove_dir_all(&temp); return Err("registry metadata does not match package manifest".into());
+        let _ = fs::remove_dir_all(&temp);
+        return Err("registry metadata does not match package manifest".into());
     }
     install_local(&temp, visiting, Some(index))?;
     let _ = fs::remove_dir_all(&temp);
     Ok(())
 }
 fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String> {
-    let temp = temp_dir("git-package"); let _ = fs::remove_dir_all(&temp);
-    let status = Command::new("git").args(["clone", "--depth", "1", url, temp.to_str().ok_or("invalid temporary path")?]).status()
+    let temp = temp_dir("git-package");
+    let _ = fs::remove_dir_all(&temp);
+    let status = Command::new("git")
+        .args([
+            "clone",
+            "--depth",
+            "1",
+            url,
+            temp.to_str().ok_or("invalid temporary path")?,
+        ])
+        .status()
         .map_err(|e| format!("cannot start git: {e}"))?;
-    if !status.success() { return Err("git clone failed".into()); }
+    if !status.success() {
+        return Err("git clone failed".into());
+    }
     let index = fetch_index().ok();
     let result = install_local(&temp, visiting, index.as_ref());
-    let _ = fs::remove_dir_all(&temp); result
+    let _ = fs::remove_dir_all(&temp);
+    result
 }
+fn resolve_app_entrypoint(package_dir: &Path, entrypoint: &str) -> Result<PathBuf, String> {
+    let relative = Path::new(entrypoint);
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err("application.entrypoint must be a safe relative path".into());
+    }
+
+    let root = package_dir
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve package directory: {e}"))?;
+    let candidate = root
+        .join(relative)
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve application.entrypoint: {e}"))?;
+
+    if !candidate.starts_with(&root) {
+        return Err("application.entrypoint escapes the package directory".into());
+    }
+    if !candidate.is_file() {
+        return Err("application.entrypoint is not a regular file".into());
+    }
+    Ok(candidate)
+}
+
 fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     let rows = installed().map_err(|e| e.to_string())?;
-    let (_, version, kind, _) = rows.iter().rev().find(|(n,_,k,_)| n == name && k == "application")
+    let (_, version, kind, _) = rows
+        .iter()
+        .rev()
+        .find(|(n, _, k, _)| n == name && k == "application")
         .ok_or_else(|| format!("application not installed: {name}"))?;
     let dir = package_dir(name, version);
     let manifest = read_manifest(&dir)?;
-    let app = manifest.application.ok_or("application manifest section is required")?;
-    let (program, mut command_args): (String, Vec<String>) = if manifest.package.language == "rust" {
+    let app = manifest
+        .application
+        .ok_or("application manifest section is required")?;
+    let (program, mut command_args): (String, Vec<String>) = if manifest.package.language == "rust"
+    {
         let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
         let executable = dir.join("target").join("release").join(&bin);
-        if !executable.exists() { return Err(format!("built executable not found: {}", executable.display())); }
+        if !executable.exists() {
+            return Err(format!(
+                "built executable not found: {}",
+                executable.display()
+            ));
+        }
         (executable.to_string_lossy().into_owned(), Vec::new())
     } else if manifest.package.language == "native" {
-        let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
-        (dir.join(entry).to_string_lossy().into_owned(), Vec::new())
+        let entry = app
+            .entrypoint
+            .ok_or("native application requires application.entrypoint")?;
+        (
+            resolve_app_entrypoint(&dir, &entry)?
+                .to_string_lossy()
+                .into_owned(),
+            Vec::new(),
+        )
     } else {
         let runtime = app.runtime.ok_or("application.runtime is required")?;
         let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
-        (runtime, vec![dir.join(entry).to_string_lossy().into_owned()])
+        (
+            runtime,
+            vec![resolve_app_entrypoint(&dir, &entry)?
+                .to_string_lossy()
+                .into_owned()],
+        )
     };
     command_args.extend_from_slice(args);
-    let status = Command::new(program).args(command_args).status().map_err(|e| e.to_string())?;
-    if !status.success() { return Err(format!("application exited with {status}")); }
+    let status = Command::new(program)
+        .args(command_args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("application exited with {status}"));
+    }
     Ok(())
 }
 fn usage() {
     println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
 }
 fn main() {
-    let mut args = env::args().skip(1); let Some(cmd) = args.next() else { usage(); return; };
+    let mut args = env::args().skip(1);
+    let Some(cmd) = args.next() else {
+        usage();
+        return;
+    };
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
         "--help" | "-h" | "help" => usage(),
         "init" => {
-            let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let dir = rest
+                .first()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
-            let manifest = dir.join("rdza.toml"); if manifest.exists() { fail("rdza.toml already exists"); }
-            let candidate = dir.file_name().unwrap_or_default().to_string_lossy().replace(' ', "-");
-            let name = if valid_name(&candidate) { candidate.as_str() } else { "my-package" };
+            let manifest = dir.join("rdza.toml");
+            if manifest.exists() {
+                fail("rdza.toml already exists");
+            }
+            let candidate = dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .replace(' ', "-");
+            let name = if valid_name(&candidate) {
+                candidate.as_str()
+            } else {
+                "my-package"
+            };
             let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A RDZA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
-            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("Created {}", manifest.display());
+            fs::write(&manifest, body).unwrap_or_else(|e| fail(e));
+            println!("Created {}", manifest.display());
         }
         "install" => {
-            let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
+            let source = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
             let result = if Path::new(source).is_dir() {
-                let idx = fetch_index().ok(); install_local(Path::new(source), &mut visiting, idx.as_ref())
-            } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
+                let idx = fetch_index().ok();
+                install_local(Path::new(source), &mut visiting, idx.as_ref())
+            } else if source.starts_with("https://")
+                || source.starts_with("ssh://")
+                || source.starts_with("git@")
+            {
                 install_git(source, &mut visiting)
             } else {
                 let (name, req) = source.split_once('@').unwrap_or((source, "*"));
-                if !valid_name(name) { Err("invalid package name".into()) }
-                else { (|| -> Result<(), String> { let idx = fetch_index()?; let release = choose_version(&idx, name, req)?; install_registry_release(&release, &mut visiting, &idx) })() }
+                if !valid_name(name) {
+                    Err("invalid package name".into())
+                } else {
+                    (|| -> Result<(), String> {
+                        let idx = fetch_index()?;
+                        let release = choose_version(&idx, name, req)?;
+                        install_registry_release(&release, &mut visiting, &idx)
+                    })()
+                }
             };
             result.unwrap_or_else(|e| fail(e));
         }
         "remove" | "uninstall" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
-            if !valid_name(name) { fail("invalid package name"); }
-            let dir = packages_dir().join(name); if !dir.exists() { fail(format!("package not installed: {name}")); }
-            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e)); println!("Removed {name}");
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
+            if !valid_name(name) {
+                fail("invalid package name");
+            }
+            let dir = packages_dir().join(name);
+            if !dir.exists() {
+                fail(format!("package not installed: {name}"));
+            }
+            fs::remove_dir_all(&dir).unwrap_or_else(|e| fail(e));
+            println!("Removed {name}");
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
-            Ok(rows) => for (n,v,k,d) in rows { println!("{n} {v} [{k}]  {d}"); },
+            Ok(rows) => {
+                for (n, v, k, d) in rows {
+                    println!("{n} {v} [{k}]  {d}");
+                }
+            }
             Err(e) => fail(e),
         },
         "search" => {
-            let query = rest.join(" ").to_lowercase(); if query.is_empty() { fail("usage: rdza search <TEXT>"); }
+            let query = rest.join(" ").to_lowercase();
+            if query.is_empty() {
+                fail("usage: rdza search <TEXT>");
+            }
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
-            let mut found: Vec<_> = idx.packages.iter().filter(|p| format!("{} {} {}",p.name,p.version,p.description).to_lowercase().contains(&query)).collect();
-            found.sort_by(|a,b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
-            for p in found { println!("{} {}  {}",p.name,p.version,p.url); }
+            let mut found: Vec<_> = idx
+                .packages
+                .iter()
+                .filter(|p| {
+                    format!("{} {} {}", p.name, p.version, p.description)
+                        .to_lowercase()
+                        .contains(&query)
+                })
+                .collect();
+            found.sort_by(|a, b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
+            for p in found {
+                println!("{} {}  {}", p.name, p.version, p.url);
+            }
         }
         "info" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza info <NAME>"));
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: rdza info <NAME>"));
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
-            for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
+            for p in idx.packages.iter().filter(|p| &p.name == name) {
+                println!(
+                    "{} {}\n{}\nURL: {}\nSHA-256: {}",
+                    p.name, p.version, p.description, p.url, p.sha256
+                );
+            }
         }
         "registry" => println!("Registry: {}", registry_url()),
         "run" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));
         }
         "update" => {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             let rows = installed().unwrap_or_else(|e| fail(e));
-            let wanted: BTreeSet<String> = if let Some(name) = rest.first() { [name.clone()].into_iter().collect() } else { rows.iter().map(|r| r.0.clone()).collect() };
+            let wanted: BTreeSet<String> = if let Some(name) = rest.first() {
+                [name.clone()].into_iter().collect()
+            } else {
+                rows.iter().map(|r| r.0.clone()).collect()
+            };
             for name in wanted {
-                let current = rows.iter().filter(|r| r.0 == name).map(|r| Version::parse(&r.1).ok()).flatten().max();
+                let current = rows
+                    .iter()
+                    .filter(|r| r.0 == name)
+                    .map(|r| Version::parse(&r.1).ok())
+                    .flatten()
+                    .max();
                 let release = choose_version(&idx, &name, "*").unwrap_or_else(|e| fail(e));
                 let latest = Version::parse(&release.version).unwrap_or_else(|e| fail(e));
-                if current.as_ref().map(|v| v >= &latest).unwrap_or(false) { println!("{name} is up to date"); continue; }
+                if current.as_ref().map(|v| v >= &latest).unwrap_or(false) {
+                    println!("{name} is up to date");
+                    continue;
+                }
                 let mut visiting = BTreeSet::new();
                 install_registry_release(&release, &mut visiting, &idx).unwrap_or_else(|e| fail(e));
             }
         }
-        other => { eprintln!("unknown command: {other}"); usage(); process::exit(2); }
+        other => {
+            eprintln!("unknown command: {other}");
+            usage();
+            process::exit(2);
+        }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -384,31 +714,66 @@ mod tests {
     #[test]
     fn manifest_requires_semver_and_name() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='unit-test'\nversion='1.0.0'\nkind='library'\nlanguage='rust'\n").unwrap();
+        fs::write(
+            dir.path().join("rdza.toml"),
+            "[package]\nname='unit-test'\nversion='1.0.0'\nkind='library'\nlanguage='rust'\n",
+        )
+        .unwrap();
         let m = read_manifest(dir.path()).unwrap();
         assert_eq!(m.package.name, "unit-test");
     }
     #[test]
     fn registry_selects_highest_compatible_version() {
-        let index = RegistryIndex { packages: vec![
-            RegistryPackage { name: "demo".into(), version: "1.2.0".into(), url: "https://example.test/1.2".into(), sha256: "a".repeat(64), description: String::new() },
-            RegistryPackage { name: "demo".into(), version: "1.9.0".into(), url: "https://example.test/1.9".into(), sha256: "b".repeat(64), description: String::new() },
-            RegistryPackage { name: "demo".into(), version: "2.0.0".into(), url: "https://example.test/2.0".into(), sha256: "c".repeat(64), description: String::new() },
-        ]};
-        assert_eq!(choose_version(&index, "demo", "^1.2").unwrap().version, "1.9.0");
+        let index = RegistryIndex {
+            packages: vec![
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "1.2.0".into(),
+                    url: "https://example.test/1.2".into(),
+                    sha256: "a".repeat(64),
+                    description: String::new(),
+                },
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "1.9.0".into(),
+                    url: "https://example.test/1.9".into(),
+                    sha256: "b".repeat(64),
+                    description: String::new(),
+                },
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "2.0.0".into(),
+                    url: "https://example.test/2.0".into(),
+                    sha256: "c".repeat(64),
+                    description: String::new(),
+                },
+            ],
+        };
+        assert_eq!(
+            choose_version(&index, "demo", "^1.2").unwrap().version,
+            "1.9.0"
+        );
         assert!(choose_version(&index, "demo", "^3").is_err());
     }
     #[test]
     fn manifest_rejects_invalid_dependency_constraints() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\ncore='not-semver'\n").unwrap();
-        assert!(read_manifest(dir.path()).unwrap_err().contains("invalid version requirement"));
+        fs::write(
+            dir.path().join("rdza.toml"),
+            "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\ncore='not-semver'\n",
+        )
+        .unwrap();
+        assert!(read_manifest(dir.path())
+            .unwrap_err()
+            .contains("invalid version requirement"));
     }
     #[test]
     fn manifest_requires_runtime_and_entrypoint_for_script_apps() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("rdza.toml"), "[package]\nname='script-app'\nversion='1.0.0'\nkind='application'\nlanguage='python'\n[application]\nruntime='python3'\n").unwrap();
-        assert!(read_manifest(dir.path()).unwrap_err().contains("application.entrypoint"));
+        assert!(read_manifest(dir.path())
+            .unwrap_err()
+            .contains("application.entrypoint"));
     }
     #[test]
     fn archive_validation_rejects_parent_directory_traversal() {
@@ -419,13 +784,43 @@ mod tests {
         header.set_size(4);
         header.set_mode(0o644);
         header.set_cksum();
-        builder.append_data(&mut header, "../outside.txt", &b"evil"[..]).unwrap();
+        builder
+            .append_data(&mut header, "../outside.txt", &b"evil"[..])
+            .unwrap();
         let encoder = builder.into_inner().unwrap();
         let bytes = encoder.finish().unwrap();
-        assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
+        assert!(validate_archive(&bytes)
+            .unwrap_err()
+            .contains("escapes package directory"));
     }
     #[test]
+    fn application_entrypoint_rejects_parent_traversal_and_absolute_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().parent().unwrap().join("outside-rdza-test");
+        fs::write(&outside, "outside").unwrap();
+
+        assert!(resolve_app_entrypoint(dir.path(), "../outside-rdza-test").is_err());
+        assert!(resolve_app_entrypoint(dir.path(), outside.to_str().unwrap()).is_err());
+
+        fs::remove_file(outside).unwrap();
+    }
+
+    #[test]
+    fn application_entrypoint_accepts_file_inside_package() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("bin")).unwrap();
+        fs::write(dir.path().join("bin/app.py"), "print('ok')").unwrap();
+
+        let resolved = resolve_app_entrypoint(dir.path(), "bin/app.py").unwrap();
+        assert!(resolved.starts_with(dir.path().canonicalize().unwrap()));
+        assert!(resolved.is_file());
+    }
+
+    #[test]
     fn sha256_is_stable() {
-        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
