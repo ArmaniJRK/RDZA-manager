@@ -221,9 +221,12 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
 
 fn client() -> Client {
     let mut builder = Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")));
-    if let Ok((true, proxy)) = transport_tor_settings() {
-        let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
-        builder = builder.proxy(proxy);
+    match transport_tor_settings().unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}"))) {
+        (true, proxy) => {
+            let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
+            builder = builder.proxy(proxy);
+        }
+        (false, _) => {}
     }
     builder.build().unwrap_or_else(|e| fail(e))
 }
