@@ -70,12 +70,12 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 - `reqwest` — pobieranie indeksu i paczek HTTPS (rustls).
 - `serde`, `serde_json`, `toml` — manifesty i indeks.
 - `semver` — wersje i zakresy zależności.
-- `flate2`, `tar` — archiwa `.tar.gz`.
+- `flate2`, `xz2`, `zstd`, `tar` — archiwa gzip/xz/zstd i TAR.
 - `sha2` — weryfikacja SHA-256.
 - `tempfile` — izolowane katalogi w testach.
 
 ## Bezpieczeństwo i ograniczenia
 
-RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
+RDZA sprawdza SHA-256 archiwów z rejestru, ogranicza rozmiar pobierania i rozpakowywania, waliduje ścieżki oraz odrzuca linki symboliczne/twarde. Instalacja działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks. Skrypty budowania Cargo są uruchamiane tylko po jawnym ustawieniu `RDZA_ALLOW_PACKAGE_BUILD=1`.
 
 Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
