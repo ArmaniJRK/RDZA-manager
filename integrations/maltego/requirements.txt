@@ -1,1 +1,1 @@
-maltego-transforms>=3.3,<4
+maltego-transforms==1.0.0
