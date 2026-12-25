@@ -1184,7 +1184,8 @@ fn main() {
                 );
             }
         }
-        "registry" => println!("Registry: {}", registry_url()),\n        "doctor" => runtime_doctor().unwrap_or_else(|e| fail(e)),
+        "registry" => println!("Registry: {}", registry_url()),
+        "doctor" => runtime_doctor().unwrap_or_else(|e| fail(e)),
         "run" => {
             let name = rest
                 .first()
