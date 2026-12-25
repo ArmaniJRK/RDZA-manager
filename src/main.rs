@@ -222,13 +222,12 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
 
 fn client() -> Client {
     let mut builder = Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")));
-    match transport_tor_settings().unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}"))) {
-        (true, proxy) => {
-            if !valid_tor_proxy(&proxy) { fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor"); }
-            let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
-            builder = builder.proxy(proxy);
-        }
-        (false, _) => {}
+    if let (true, proxy) = transport_tor_settings()
+        .unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}")))
+    {
+        if !valid_tor_proxy(&proxy) { fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor"); }
+        let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
+        builder = builder.proxy(proxy);
     }
     builder.build().unwrap_or_else(|e| fail(e))
 }
