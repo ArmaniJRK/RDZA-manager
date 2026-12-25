@@ -73,6 +73,10 @@ jobs:
           ./target/release/cola --help
           ./target/release/cola odrdza --help
           ./target/release/cola audit --json
+          ./target/release/cola translate --help
+          printf 'value = 7\nprint(value)\n' > /tmp/cola-translate.py
+          ./target/release/cola translate --from python --to rust /tmp/cola-translate.py > /tmp/cola-translate.rs
+          grep -q 'let mut value = 7;' /tmp/cola-translate.rs
 
   chimera-linux:
     name: Chimera Linux compatibility
