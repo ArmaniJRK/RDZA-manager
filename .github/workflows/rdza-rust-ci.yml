@@ -25,15 +25,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout PR branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           persist-credentials: true
 
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config liblzma-dev
+
       - name: Install rustfmt
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           components: rustfmt
+
+      - name: Generate reproducible Cargo lockfile
+        run: cargo generate-lockfile
 
       - name: Format every Rust target
         run: cargo fmt --all
@@ -41,10 +49,11 @@ jobs:
       - name: Commit formatting changes when needed
         shell: bash
         run: |
-          if ! git diff --quiet; then
+          git add -u
+          git add Cargo.lock
+          if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -u
             git commit -m "style: format entire Rust workspace"
             git push origin HEAD:${{ github.event.pull_request.head.ref }}
           else
@@ -65,27 +74,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout current PR head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
           persist-credentials: false
 
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config liblzma-dev
+
       - name: Install stable Rust with rustfmt and Clippy
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           components: rustfmt, clippy
 
       - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       - name: Verify repository formatting
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D clippy::correctness
+        run: cargo clippy --locked --all-targets -- -D clippy::correctness
 
       - name: Run all tests
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
 
       - name: Build release
-        run: cargo build --release
+        run: cargo build --locked --release
