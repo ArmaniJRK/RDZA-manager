@@ -1,0 +1,31 @@
+stages:
+  - test
+  - secret-detection
+
+cargo-test:
+  stage: test
+  image: rust:latest
+  script:
+    - cargo test --all-targets
+    - cargo build --release
+    - ./target/release/rdza odrdza deps
+    - ./target/release/rdza odrdza configure
+    - ./target/release/rdza odrdza build
+    - ./target/release/rdza odrdza test
+    - ./target/release/rdza odrdza check
+    - ./target/release/rdza odrdza package
+    - ./target/release/rdza odrdza clean
+    - ./target/release/rdza check
+    - ./target/release/rdza doctor
+  cache:
+    key: cargo-$CI_COMMIT_REF_SLUG
+    paths:
+      - target/
+
+sast:
+  stage: test
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+secret_detection:
+  stage: secret-detection
