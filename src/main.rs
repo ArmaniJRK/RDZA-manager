@@ -438,6 +438,68 @@ fn deb_host_architecture() -> &'static str {
         _ => "unsupported",
     }
 }
+
+fn install_deb_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<(), String> {
+    let bytes = read_local_file_limited(path)?;
+    let members = parse_ar_members(&bytes)?;
+    if members.get("debian-binary").copied() != Some(&b"2.0\\n"[..]) {
+        return Err("unsupported Debian package format (expected debian-binary 2.0)".into());
+    }
+    let (control_name, control_compressed) = deb_member(&members, "control.tar")?;
+    let control_tar = decode_tar_payload(control_compressed, compression_from_suffix(control_name)?)?;
+    let control_text = deb_control_text(&control_tar)?;
+    let fields = parse_deb_fields(&control_text);
+    let name = fields.get("package").ok_or("Debian control file is missing Package")?;
+    let original_version = fields.get("version").ok_or("Debian control file is missing Version")?;
+    if !valid_name(name) { return Err(format!("unsupported Debian package name: {name}")); }
+    let architecture = fields.get("architecture").map(String::as_str).unwrap_or("all");
+    if architecture != "all" && architecture != deb_host_architecture() {
+        return Err(format!("Debian architecture '{architecture}' does not match host '{}'", deb_host_architecture()));
+    }
+    let (data_name, data_compressed) = deb_member(&members, "data.tar")?;
+    let data_tar = decode_tar_payload(data_compressed, compression_from_suffix(data_name)?)?;
+    let temp = temp_dir("deb-package");
+    let _ = fs::remove_dir_all(&temp);
+    let result = (|| -> Result<(), String> {
+        unpack_tar_payload(&data_tar, &temp, false)?;
+        let manifest_path = temp.join("rdza.toml");
+        if manifest_path.exists() {
+            return Err("Debian data archive already contains rdza.toml; refusing to overwrite package metadata".into());
+        }
+        let version = debian_semver_version(original_version);
+        let description = fields.get("description").cloned().unwrap_or_else(|| format!("Debian package {name}"));
+        let quoted_name = serde_json::to_string(name).map_err(|e| e.to_string())?;
+        let quoted_description = serde_json::to_string(&format!("{description} (Debian version {original_version}, arch {architecture})"))
+            .map_err(|e| e.to_string())?;
+        let quoted_version = serde_json::to_string(&version).map_err(|e| e.to_string())?;
+        let quoted_target = serde_json::to_string(host_target()).map_err(|e| e.to_string())?;
+        let manifest = format!(
+            "[package]\\nname = {quoted_name}\\nversion = {quoted_version}\\ndescription = {quoted_description}\\nkind = \"library\"\\nlanguage = \"native\"\\ntarget = {quoted_target}\\n"
+        );
+        fs::write(&manifest_path, manifest).map_err(|e| e.to_string())?;
+        fs::write(temp.join(".rdza-deb-version"), original_version).map_err(|e| e.to_string())?;
+        install_local(&temp, visiting, None)?;
+        println!("Debian maintainer scripts were not executed; package files are stored under RDZA_HOME.");
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+fn install_archive_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<(), String> {
+    let name = path.file_name().and_then(|v| v.to_str()).ok_or("invalid archive file name")?;
+    let compression = compression_from_suffix(name)?;
+    let bytes = read_local_file_limited(path)?;
+    let tar_bytes = decode_tar_payload(&bytes, compression)?;
+    let temp = temp_dir("tar-package");
+    let _ = fs::remove_dir_all(&temp);
+    let result = (|| -> Result<(), String> {
+        unpack_tar_payload(&tar_bytes, &temp, true)?;
+        let index = fetch_index().ok();
+        install_local(&temp, visiting, index.as_ref())
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
 fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
     let index: RegistryIndex = serde_json::from_slice(&bytes)
