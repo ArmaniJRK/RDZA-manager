@@ -1301,6 +1301,15 @@ mod tests {
         assert!(check_system_requirements(&manifest).unwrap_err().contains("rdza-definitely-missing-tool-9f4d"));
     }
     #[test]
+    fn ed25519_verifier_accepts_rfc8032_test_vector() {
+        let public = BASE64.decode("11qYAYKxCrfVTP7TyWQHOg7hcvPapiMlrwIaaPcHURo=").unwrap();
+        let public: [u8; 32] = public.try_into().unwrap();
+        let key = VerifyingKey::from_bytes(&public).unwrap();
+        let signature = BASE64.decode("5WZDA MNgxHKQhuLMgG6CqKSHfx645dl02HPgZSIpAVVfuIIVlaCzrMYeOXAdCflGvSW/XwWVu+JGVRQUOOHoQAA==".replace(' ', "").as_bytes()).unwrap();
+        let signature = Signature::from_slice(&signature).unwrap();
+        assert!(key.verify(&[], &signature).is_ok());
+    }
+    #[test]
     fn sha256_is_stable() {
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
