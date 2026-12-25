@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C i natywne binaria.
+RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz uruchamianie aplikacji Rust, Python, Node.js, Kotlin, C i natywnych binariów przez zadeklarowane runtime’y. Nie jest chatbotem ani komunikatorem.
 
 ## Budowanie i testy
 
@@ -107,26 +107,3 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 RDZA sprawdza SHA-256 archiwów z rejestru, ogranicza rozmiar pobierania i rozpakowywania, waliduje ścieżki oraz odrzuca linki symboliczne/twarde. Instalacja działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks. Skrypty budowania Cargo są uruchamiane tylko po jawnym ustawieniu `RDZA_ALLOW_PACKAGE_BUILD=1`.
 
 Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
-
-
-## Podsystem budowania i pakiety językowe
-
-`rdza build` / `rdza clean` obsługują Cargo, CMake, Make, npm, Python, Gradle i Kotlin CLI (przez `build.sh`). Szczegóły: [docs/rdza-build.md](docs/rdza-build.md).
-
-Zaimportowane porty komunikatora są odseparowane od rdzenia menedżera:
-- `packages/communicator-kotlin` — czysty Kotlin/JVM, JDK 17+ i kotlinc.
-- `packages/communicator-node` — Node.js >=18 i npm.
-- `translations/` — portable IR v1 i działający translator Python → JavaScript.
-
-Przykłady:
-```sh
-rdza build --dir packages/communicator-kotlin
-rdza build --dir packages/communicator-node
-rdza clean --dir packages/communicator-node
-node packages/communicator-node/src/main.js ksiazka
-(cd packages/communicator-node && npm test)
-(cd packages/communicator-kotlin && ./run-tests.sh)
-python3 -m unittest translations.tests.test_py2js translations.tests.test_translation_ir -v
-```
-
-Nie deklarujemy pełnej translacji wszystkich par C/Node/Python/Rust/Kotlin. Dodatkowe kierunki wymagają front-endu, backendu i testów zgodności. Porty nie zawierają zasobów Androida ani sekretów urządzenia.
