@@ -16,6 +16,7 @@ cargo-test:
     - ./target/release/rdza odrdza package
     - ./target/release/rdza odrdza clean
     - ./target/release/rdza check
+    - ./target/release/rdza doctor
   cache:
     key: cargo-$CI_COMMIT_REF_SLUG
     paths:

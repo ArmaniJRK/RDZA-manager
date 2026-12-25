@@ -27,6 +27,12 @@ rdza search <TEXT>
 rdza info <PACKAGE>            # alias: show
 rdza list                      # alias: ls
 rdza refresh                   # fetch current registry metadata
+rdza plan <PACKAGE[@VERSION]>  # preflight dependencies and host requirements
+rdza repo list|add|remove       # manage multiple registries
+rdza profile list|show|install <FILE>
+rdza doctor                     # environment diagnostics
+rdza lock                       # write resolved dependency graph to rdza.lock
+rdza history                    # transaction history
 rdza download <PACKAGE[@VERSION]>
 rdza outdated
 rdza check
@@ -37,7 +43,19 @@ rdza run <APP> [ARGS...]
 rdza registry
 ```
 
-download verifies an archive SHA-256 and stores it in the local cache without installing it. check verifies that installed package dependencies have compatible installed versions. freeze prints installed packages as name==version.
+download verifies an archive SHA-256 and stores it in the local cache without installing it. check verifies that installed package dependencies have compatible installed versions. freeze prints installed packages as name==version. lock resolves the current project's dependency graph and writes exact versions to rdza.lock.
+
+## Package profiles
+
+TOML profiles define reusable package sets:
+
+```toml
+name = "rust-dev"
+description = "Rust development tools"
+packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
+```
+
+Use `rdza profile list`, `rdza profile show profiles/rust-dev.toml`, or `rdza profile install profiles/rust-dev.toml`. The complete profile is preflighted and installed as one transaction.
 
 ## System requirements and transactional installation
 

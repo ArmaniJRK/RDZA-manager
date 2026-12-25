@@ -27,6 +27,12 @@ rdza search <TEKST>
 rdza info <PAKIET>             # alias: show
 rdza list                      # alias: ls
 rdza refresh                   # pobierz aktualne metadane rejestru
+rdza plan <PAKIET[@WERSJA]>     # sprawdź zależności i wymagania przed instalacją
+rdza repo list|add|remove       # zarządzanie wieloma rejestrami
+rdza profile list|show|install <FILE>
+rdza doctor                     # diagnostyka środowiska
+rdza lock                       # zapisz graf zależności do rdza.lock
+rdza history                    # historia transakcji
 rdza download <PAKIET[@WERSJA]>
 rdza outdated
 rdza check
@@ -37,7 +43,19 @@ rdza run <APLIKACJA> [ARGUMENTY...]
 rdza registry
 ```
 
-download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja.
+download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja. lock rozwiązuje zależności bieżącego projektu i zapisuje dokładne wersje do rdza.lock.
+
+## Profile pakietów
+
+Pliki profili TOML mogą definiować zestawy pakietów:
+
+```toml
+name = "rust-dev"
+description = "Rust development tools"
+packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
+```
+
+Użyj `rdza profile list`, `rdza profile show profiles/rust-dev.toml` albo `rdza profile install profiles/rust-dev.toml`. Cały profil przechodzi preflight i jest instalowany jako jedna transakcja.
 
 ## Wymagania systemowe i instalacja transakcyjna
 

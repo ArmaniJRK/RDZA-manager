@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add named HTTPS repositories, reusable package profiles, transaction history, install locking, dependency lockfile generation, and pre-install dependency planning.
+
 - Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.
 - Protect reverse dependencies and add `rdza doctor` plus `rdza lock` snapshot export.
 - Require confirmation of dependency installation plans in RDZA TUI.
