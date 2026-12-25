@@ -3,10 +3,12 @@ use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use xz2::read::XzDecoder;
+use zstd::stream::read::Decoder as ZstdDecoder;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::{self, Read},
+    io::{self, Cursor, Read},
     path::{Component, Path, PathBuf},
     process::{self, Command},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -234,12 +236,44 @@ fn temp_dir(label: &str) -> PathBuf {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
 }
-fn validate_archive(bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
-        return Err("compressed archive exceeds the size limit".into());
+#[derive(Clone, Copy)]
+enum ArchiveCompression { Tar, Gzip, Xz, Zstd }
+fn compression_from_suffix(name: &str) -> Result<ArchiveCompression, String> {
+    if name.ends_with(".tar") { Ok(ArchiveCompression::Tar) }
+    else if name.ends_with(".tar.gz") || name.ends_with(".tgz") { Ok(ArchiveCompression::Gzip) }
+    else if name.ends_with(".tar.xz") { Ok(ArchiveCompression::Xz) }
+    else if name.ends_with(".tar.zst") || name.ends_with(".tar.zstd") { Ok(ArchiveCompression::Zstd) }
+    else { Err(format!("unsupported archive format: {name}")) }
+}
+fn read_bounded<R: Read>(reader: R, limit: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader.take(limit + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err("archive expands beyond the 512 MiB safety limit".into());
     }
-    let decoder = GzDecoder::new(bytes);
-    let mut archive = tar::Archive::new(decoder);
+    Ok(bytes)
+}
+fn decode_tar_payload(bytes: &[u8], compression: ArchiveCompression) -> Result<Vec<u8>, String> {
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err("compressed archive exceeds the 128 MiB safety limit".into());
+    }
+    match compression {
+        ArchiveCompression::Tar => {
+            if bytes.len() as u64 > MAX_UNPACKED_BYTES {
+                return Err("tar archive exceeds the 512 MiB safety limit".into());
+            }
+            Ok(bytes.to_vec())
+        }
+        ArchiveCompression::Gzip => read_bounded(GzDecoder::new(bytes), MAX_UNPACKED_BYTES),
+        ArchiveCompression::Xz => read_bounded(XzDecoder::new(bytes), MAX_UNPACKED_BYTES),
+        ArchiveCompression::Zstd => {
+            let decoder = ZstdDecoder::new(bytes).map_err(|e| format!("invalid zstd archive: {e}"))?;
+            read_bounded(decoder, MAX_UNPACKED_BYTES)
+        }
+    }
+}
+fn validate_tar_payload(tar_bytes: &[u8]) -> Result<(), String> {
+    let mut archive = tar::Archive::new(Cursor::new(tar_bytes));
     let entries = archive.entries().map_err(|e| format!("invalid package archive: {e}"))?;
     let mut count = 0usize;
     let mut total_size = 0u64;
@@ -250,9 +284,7 @@ fn validate_archive(bytes: &[u8]) -> Result<(), String> {
             return Err("archive contains too many entries".into());
         }
         let path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?;
-        if path.as_os_str().is_empty()
-            || path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-        {
+        if path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
             return Err(format!("archive path escapes package directory: {}", path.display()));
         }
         let kind = entry.header().entry_type();
@@ -267,24 +299,32 @@ fn validate_archive(bytes: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
-fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
-    validate_archive(bytes)?;
+fn unpack_tar_payload(tar_bytes: &[u8], dest: &Path, flatten_single_root: bool) -> Result<(), String> {
+    validate_tar_payload(tar_bytes)?;
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    let decoder = GzDecoder::new(bytes);
-    let mut archive = tar::Archive::new(decoder);
+    let mut archive = tar::Archive::new(Cursor::new(tar_bytes));
     archive.unpack(dest).map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
-    // Registry archives may have a single top-level directory.
-    let entries: Vec<_> = fs::read_dir(dest).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
-    if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
-        let nested = entries[0].path();
-        let children: Vec<_> = fs::read_dir(&nested).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
-        for child in children {
-            let target = dest.join(child.file_name());
-            fs::rename(child.path(), target).map_err(|e| e.to_string())?;
+    if flatten_single_root {
+        let entries: Vec<_> = fs::read_dir(dest).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            let nested = entries[0].path();
+            let children: Vec<_> = fs::read_dir(&nested).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+            for child in children {
+                let target = dest.join(child.file_name());
+                fs::rename(child.path(), target).map_err(|e| e.to_string())?;
+            }
+            fs::remove_dir(nested).map_err(|e| e.to_string())?;
         }
-        fs::remove_dir(nested).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+fn validate_archive(bytes: &[u8]) -> Result<(), String> {
+    let tar_bytes = decode_tar_payload(bytes, ArchiveCompression::Gzip)?;
+    validate_tar_payload(&tar_bytes)
+}
+fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
+    let tar_bytes = decode_tar_payload(bytes, ArchiveCompression::Gzip)?;
+    unpack_tar_payload(&tar_bytes, dest, true)
 }
 fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
