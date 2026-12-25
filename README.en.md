@@ -16,6 +16,9 @@ cargo build --release
 ```sh
 rdza init my-app
 rdza install ./my-app
+rdza install ./my-app.tar
+rdza install ./my-app.tar.gz
+rdza install ./package.deb
 rdza install https://gitlab.com/group/package.git
 rdza install my-library@^1.2
 rdza search editor
