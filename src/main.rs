@@ -1,4 +1,5 @@
 mod build;
+mod odrdza;
 use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
@@ -94,7 +95,8 @@ fn registry_url() -> String {
 }
 fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let text = fs::read_to_string(path.join("rdza.toml")).map_err(|e| format!("{}: {e}", path.join("rdza.toml").display()))?;
+    let manifest_path = odrdza::manifest_path(path);
+    let text = fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
     if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
     Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
@@ -296,11 +298,11 @@ fn main() {
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
-            let manifest = dir.join("rdza.toml"); if manifest.exists() { fail("rdza.toml already exists"); }
+            let manifest = dir.join(odrdza::MANIFEST_FILE); if manifest.exists() || dir.join("rdza.toml").exists() { fail("OdRdza manifest already exists"); }
             let candidate = dir.file_name().unwrap_or_default().to_string_lossy().replace(' ', "-");
             let name = if valid_name(&candidate) { candidate.as_str() } else { "my-package" };
             let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A RDZA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
-            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("Created {}", manifest.display());
+            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("{}", odrdza::tr("created_manifest", &manifest.display().to_string()));
         }
         "install" => {
             let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
