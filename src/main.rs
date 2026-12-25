@@ -615,7 +615,7 @@ fn check_reverse_dependencies(name: &str) -> Result<(), String> {
         }
     }
     if blockers.is_empty() { Ok(()) } else {
-        Err(format!("cannot remove {name}; installed packages depend on it:\\n  - {}", blockers.join("\\n  - ")))
+        Err(format!("cannot remove {name}; installed packages depend on it:\n  - {}", blockers.join("\n  - ")))
     }
 }
 
@@ -653,7 +653,7 @@ fn doctor() -> Result<(), String> {
     if problems.is_empty() {
         println!("[ok] {} installed package(s); dependencies and declared system requirements look healthy", rows.len());
         Ok(())
-    } else { Err(format!("doctor found problems:\\n- {}", problems.join("\\n- "))) }
+    } else { Err(format!("doctor found problems:\n- {}", problems.join("\n- "))) }
 }
 
 fn write_lockfile() -> Result<(), String> {
@@ -700,7 +700,7 @@ fn main() {
             let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
             let result = if Path::new(source).is_dir() {
-                let idx = fetch_index().ok(); let mut checked = BTreeSet::new(); let mut plan = Vec::new(); preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?; println!("Install plan (dependencies first):\\n  {}", plan.join("\n  ")); install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
+                let idx = fetch_index().ok(); let mut checked = BTreeSet::new(); let mut plan = Vec::new(); preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?; println!("Install plan (dependencies first):\n  {}", plan.join("\n  ")); install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
             } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
                 install_git(source, &mut visiting)
             } else {
