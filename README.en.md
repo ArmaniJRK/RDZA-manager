@@ -174,3 +174,7 @@ cola odcola rebuild
 ```
 
 See docs/odrdza.md for the descriptor format.
+
+## File encryption
+
+COLA includes age-format file encryption: `cola crypto encrypt FILE` and `cola crypto decrypt FILE.age`. Passphrases are prompted without echo, output files are never overwritten, and Unix output permissions are restricted to `0600`. File encryption is separate from Ed25519 package-index signature verification. See `docs/cola-crypto.md`.
