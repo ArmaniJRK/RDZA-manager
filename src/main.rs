@@ -482,7 +482,6 @@ fn install_deb_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<(), 
     let (data_name, data_compressed) = deb_member(&members, "data.tar")?;
     let data_tar = decode_tar_payload(data_compressed, compression_from_suffix(data_name)?)?;
     let temp = temp_dir("deb-package")?;
-    let _ = fs::remove_dir_all(&temp);
     let result = (|| -> Result<(), String> {
         unpack_tar_payload(&data_tar, &temp, false)?;
         let manifest_path = temp.join("rdza.toml");
@@ -514,7 +513,6 @@ fn install_archive_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<
     let bytes = read_local_file_limited(path)?;
     let tar_bytes = decode_tar_payload(&bytes, compression)?;
     let temp = temp_dir("tar-package")?;
-    let _ = fs::remove_dir_all(&temp);
     let result = (|| -> Result<(), String> {
         unpack_tar_payload(&tar_bytes, &temp, true)?;
         let index = fetch_index().ok();
