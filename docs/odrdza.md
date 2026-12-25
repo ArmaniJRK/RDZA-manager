@@ -73,3 +73,7 @@ Each step contains a program, an argument array, and optional cwd and env values
 ```
 
 Programs are invoked directly without a shell. Arguments are not shell-expanded. A step's working directory must remain inside the project directory. Steps run in order; a failing step stops that action. Extra arguments passed to rdza odrdza ACTION are appended to the last step.
+
+## CI dependency audit
+
+The CI workflow generates a temporary `Cargo.lock` before running `cargo audit` when the repository does not track a lockfile. This audits the resolved dependency graph used by the build without making RDZA's package-manager manifest depend on Cargo.
