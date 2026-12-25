@@ -1302,7 +1302,7 @@ mod tests {
     }
     #[test]
     fn ed25519_verifier_accepts_rfc8032_test_vector() {
-        let public = BASE64.decode("11qYAYKxCrfVTP7TyWQHOg7hcvPapiMlrwIaaPcHURo=").unwrap();
+        let public = BASE64.decode("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=").unwrap();
         let public: [u8; 32] = public.try_into().unwrap();
         let key = VerifyingKey::from_bytes(&public).unwrap();
         let signature = BASE64.decode("5VZDAMNgrHKQhuLMgG6CioSHfx645dl02HPgZSJJAVVfuIIVkKM7rMYeOXAc+bRr0lv18FlbviRlUUFDjnoQCw==").unwrap();
