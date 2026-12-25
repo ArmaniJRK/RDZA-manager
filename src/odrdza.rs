@@ -51,10 +51,10 @@ fn read_descriptor(root: &Path) -> Result<Descriptor, String> {
     toml::from_str(&source).map_err(|e| format!("invalid {}: {e}", DESCRIPTOR))
 }
 
-fn command_available(program: &str) -> bool {
+fn command_available(program: &str, root: &Path) -> bool {
     let path = Path::new(program);
     if path.components().count() > 1 || path.is_absolute() {
-        return path.is_file();
+        return if path.is_absolute() { path.is_file() } else { root.join(path).is_file() };
     }
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
         let candidate = dir.join(program);
@@ -86,14 +86,17 @@ fn step_cwd(root: &Path, step: &Step) -> Result<PathBuf, String> {
     if !path.is_dir() {
         return Err(format!("OdRdza step directory does not exist: {}", path.display()));
     }
-    Ok(path)
+    let root_real = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let path_real = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !path_real.starts_with(&root_real) {
+        return Err(format!("OdRdza step directory resolves outside the project: {}", path.display()));
+    }
+    Ok(path_real)
 }
 
-fn check_dependencies(descriptor: &Descriptor) -> Result<(), String> {
-    let mut tools: BTreeSet<String> = descriptor.dependencies.tools.iter().cloned().collect();
-    for step in descriptor.build.steps.iter()
-        .chain(descriptor.clean.iter().flat_map(|p| p.steps.iter()))
-    {
+fn check_dependencies(root: &Path, dependencies: &Dependencies, plan: &Plan) -> Result<(), String> {
+    let mut tools: BTreeSet<String> = dependencies.tools.iter().cloned().collect();
+    for step in &plan.steps {
         if step.program.trim().is_empty() {
             return Err("OdRdza step has an empty program".into());
         }
@@ -101,16 +104,16 @@ fn check_dependencies(descriptor: &Descriptor) -> Result<(), String> {
     }
 
     for tool in tools {
-        if !command_available(&tool) {
+        if !command_available(&tool, root) {
             return Err(format!("missing required build tool '{tool}' (install it and make sure it is in PATH)"));
         }
     }
 
-    if !descriptor.dependencies.libraries.is_empty() {
-        if !command_available("pkg-config") {
+    if !dependencies.libraries.is_empty() {
+        if !command_available("pkg-config", root) {
             return Err("OdRdza needs pkg-config/pkgconf to check native libraries; install pkg-config first".into());
         }
-        for library in &descriptor.dependencies.libraries {
+        for library in &dependencies.libraries {
             let status = Command::new("pkg-config")
                 .args(["--exists", library])
                 .status()
@@ -146,7 +149,7 @@ fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Resu
 
 pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
     let descriptor = read_descriptor(root)?;
-    check_dependencies(&descriptor)?;
+    check_dependencies(root, &descriptor.dependencies, &descriptor.build)?;
     execute_plan(root, &descriptor.build, extra, "build")
 }
 
@@ -156,7 +159,7 @@ pub fn clean(root: &Path) -> Result<(), String> {
         eprintln!("[OdRdza] no clean steps configured");
         return Ok(());
     };
-    check_dependencies(&descriptor)?;
+    check_dependencies(root, &descriptor.dependencies, plan)?;
     execute_plan(root, plan, &[], "clean")
 }
 
