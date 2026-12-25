@@ -244,6 +244,16 @@ fn selected_plan<'a>(descriptor: &'a Descriptor, action: &str) -> Result<&'a Pla
     }.ok_or_else(|| format!("OdRdza action '{action}' is not configured in {DESCRIPTOR}"))
 }
 
+/// Compatibility entry point used by the shared rdza build command.
+pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
+    run(root, "build", extra)
+}
+
+/// Compatibility entry point used by the shared rdza clean command.
+pub fn clean(root: &Path) -> Result<(), String> {
+    run(root, "clean", &[])
+}
+
 pub fn actions() -> &'static [&'static str] {
     &["deps", "configure", "build", "test", "check", "install", "package", "clean", "rebuild"]
 }
