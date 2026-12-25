@@ -1252,15 +1252,26 @@ fn main() {
         "install" => {
             let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
-            let result = if Path::new(source).is_dir() {
-                let idx = fetch_index().ok(); let mut checked = BTreeSet::new(); let mut plan = Vec::new(); preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?; println!("Install plan (dependencies first):\n  {}", plan.join("\n  ")); install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
-            } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
-                install_git(source, &mut visiting)
-            } else {
-                let (name, req) = source.split_once('@').unwrap_or((source, "*"));
-                if !valid_name(name) { Err("invalid package name".into()) }
-                else { (|| -> Result<(), String> { let idx = fetch_index()?; let release = choose_version(&idx, name, req)?; install_registry_transaction(&release, &idx) })() }
-            };
+            let result = (|| -> Result<(), String> {
+                if Path::new(source).is_dir() {
+                    let idx = fetch_index().ok();
+                    let mut checked = BTreeSet::new();
+                    let mut plan = Vec::new();
+                    preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?;
+                    println!("Install plan (dependencies first):\\n  {}", plan.join("\\n  "));
+                    install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
+                } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
+                    install_git(source, &mut visiting)
+                } else {
+                    let (name, req) = source.split_once('@').unwrap_or((source, "*"));
+                    if !valid_name(name) { Err("invalid package name".into()) }
+                    else {
+                        let idx = fetch_index()?;
+                        let release = choose_version(&idx, name, req)?;
+                        install_registry_transaction(&release, &idx)
+                    }
+                }
+            })()
             result.unwrap_or_else(|e| fail(e));
         }
         "remove" | "uninstall" => {
