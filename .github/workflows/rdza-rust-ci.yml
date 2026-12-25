@@ -1,15 +1,120 @@
-name: RDZA Rust CI
+name: RDZA + OdRdza Security CI
+
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - fix/archive-security
+      - feature/odrdza-build-backend
+      - security/hardening-core
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - fix/archive-security
+      - feature/odrdza-build-backend
+  workflow_dispatch:
+    inputs:
+      nikto_target:
+        description: "Authorized HTTP/HTTPS staging target (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdza-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  rust-and-odrdza:
+    name: RDZA and OdRdza tests / hardened build
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-C relocation-model=pic -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,-z,noexecstack -C strip=symbols"
+    steps:
+      - name: Download source archive (SHA-256 Git compatibility)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Rust dependency vulnerability audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+      - name: Static analysis
+        run: cargo clippy --all-targets -- -D warnings
+      - name: RDZA and OdRdza unit tests
+        run: cargo test --all-targets
+      - name: Hardened release build
+        run: cargo build --release
+      - name: Verify RDZA CLI and OdRdza command registration
+        run: |
+          ./target/release/rdza --help
+          ./target/release/rdza odrdza --help
+
+  chimera-linux:
+    name: Chimera Linux compatibility
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --all-targets
-      - run: cargo build --release
+      - name: Download source archive (SHA-256 Git compatibility)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - name: Build and test in Chimera
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work chimeralinux/chimera:latest sh -ec '
+            apk update
+            apk add rust cargo clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
+            cargo fmt --all -- --check
+            cargo test --all-targets
+            cargo build --release
+          '
+
+  nikto-http-scan:
+    name: Optional Nikto scan (authorized target only)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.nikto_target != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Nikto
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes nikto
+      - name: Scan explicitly supplied HTTP/HTTPS target
+        env:
+          RDZA_NIKTO_TARGET: ${{ inputs.nikto_target }}
+        run: |
+          set -eu
+          case "$RDZA_NIKTO_TARGET" in
+            http://*|https://*) ;;
+            *) echo "Target must be an explicit HTTP/HTTPS URL"; exit 2 ;;
+          esac
+          nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
+      - name: Store report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikto-report
+          path: nikto-report.json
+          if-no-files-found: warn
+          retention-days: 14
