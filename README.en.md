@@ -1,8 +1,8 @@
-# RDZA — package and application manager
+# COLA — package and application manager
 
 [Polski](README.md)
 
-RDZA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and Rust, Python, Node.js, Kotlin, C and native applications.
+COLA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and Rust, Python, Node.js, Kotlin, C and native applications.
 
 ## Build and test
 
@@ -13,36 +13,36 @@ cargo build --release
 
 ## Interactive terminal interface
 
-Run `rdza tui` (alias `rdza ui`) to open the aptitude-style terminal package manager. It browses registry and locally installed packages, filters results, refreshes the index, installs packages and removes them after confirmation.
+Run `cola tui` (alias `cola ui`) to open the aptitude-style terminal package manager. It browses registry and locally installed packages, filters results, refreshes the index, installs packages and removes them after confirmation.
 
 Keys: `↑/↓` or `j/k` — select, `/` — search, `Tab` — all/installed, `i` — install, `d` — remove, `R` — refresh, `q` — quit.
 
-## RDZA package-manager commands
+## COLA package-manager commands
 
 ```sh
-rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>
-rdza remove <PACKAGE>          # alias: uninstall
-rdza update [PACKAGE]          # alias: upgrade; without a name updates all
-rdza search <TEXT>
-rdza info <PACKAGE>            # alias: show
-rdza list                      # alias: ls
-rdza refresh                   # fetch current registry metadata
-rdza plan <PACKAGE[@VERSION]>  # preflight dependencies and host requirements
-rdza repo list|add|remove       # manage multiple registries
-rdza key list|add|remove        # trusted signing keys
-rdza profile list|show|install <FILE>
-rdza doctor                     # environment diagnostics
-rdza lock                       # write resolved dependency graph to rdza.lock
-rdza sync                       # install exact versions from rdza.lock
-rdza history                    # transaction history
-rdza download <PACKAGE[@VERSION]>
-rdza outdated
-rdza check
-rdza freeze
-rdza cache list
-rdza cache clean
-rdza run <APP> [ARGS...]
-rdza registry
+cola install <PACKAGE[@VERSION]|PATH|GIT_URL>
+cola remove <PACKAGE>          # alias: uninstall
+cola update [PACKAGE]          # alias: upgrade; without a name updates all
+cola search <TEXT>
+cola info <PACKAGE>            # alias: show
+cola list                      # alias: ls
+cola refresh                   # fetch current registry metadata
+cola plan <PACKAGE[@VERSION]>  # preflight dependencies and host requirements
+cola repo list|add|remove       # manage multiple registries
+cola key list|add|remove        # trusted signing keys
+cola profile list|show|install <FILE>
+cola doctor                     # environment diagnostics
+cola lock                       # write resolved dependency graph to rdza.lock
+cola sync                       # install exact versions from rdza.lock
+cola history                    # transaction history
+cola download <PACKAGE[@VERSION]>
+cola outdated
+cola check
+cola freeze
+cola cache list
+cola cache clean
+cola run <APP> [ARGS...]
+cola registry
 ```
 
 download verifies an archive SHA-256 and stores it in the local cache without installing it. check verifies that installed package dependencies have compatible installed versions. freeze prints installed packages as name==version. lock resolves the current project's dependency graph and writes exact versions to rdza.lock.
@@ -57,7 +57,7 @@ description = "Rust development tools"
 packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
 ```
 
-Use `rdza profile list`, `rdza profile show profiles/rust-dev.toml`, or `rdza profile install profiles/rust-dev.toml`. The complete profile is preflighted and installed as one transaction.
+Use `cola profile list`, `cola profile show profiles/rust-dev.toml`, or `cola profile install profiles/rust-dev.toml`. The complete profile is preflighted and installed as one transaction.
 
 ## System requirements and transactional installation
 
@@ -70,9 +70,9 @@ runtimes = ["python3"]
 libraries = ["openssl", "zlib"]
 ```
 
-Before installation RDZA checks executables on `PATH`, checks native libraries through `pkg-config`, downloads and verifies archive SHA-256 values, and resolves dependencies recursively. It prints an install plan in dependency-first order. The TUI asks for confirmation. If installation fails, the transaction removes newly installed packages and preserves the previous state.
+Before installation COLA checks executables on `PATH`, checks native libraries through `pkg-config`, downloads and verifies archive SHA-256 values, and resolves dependencies recursively. It prints an install plan in dependency-first order. The TUI asks for confirmation. If installation fails, the transaction removes newly installed packages and preserves the previous state.
 
-`rdza remove` refuses to remove a package required by another installed package. `rdza doctor` checks the environment and installed-package consistency. `rdza lock` exports a snapshot of installed versions to `rdza.lock`.
+`cola remove` refuses to remove a package required by another installed package. `cola doctor` checks the environment and installed-package consistency. `cola lock` exports a snapshot of installed versions to `rdza.lock`.
 
 ## Package manifest
 
@@ -110,21 +110,21 @@ Rust dependencies are declared in `Cargo.toml`:
 - `flate2`, `tar` — `.tar.gz` archives.
 - `sha2` — SHA-256 verification.
 - `tempfile` — isolated test directories.
-- `crossterm` — keyboard input, colors and terminal modes for RDZA TUI.
+- `crossterm` — keyboard input, colors and terminal modes for COLA TUI.
 - `base64`, `ed25519-dalek` — trusted keys and Ed25519 index signature verification.
 
 ## OdRdza build backend
 
-OdRdza is a build backend, like CMake or Make. The OdRdza.rdza file declares required tools, native system libraries, and build/clean command steps. It is auto-detected from the descriptor or can be selected explicitly with `rdza build --system odrdza`.
+OdRdza is a build backend, like CMake or Make. The OdRdza.rdza file declares required tools, native system libraries, and build/clean command steps. It is auto-detected from the descriptor or can be selected explicitly with `cola build --system odrdza`.
 
 The backend checks tools on PATH and native libraries through pkg-config. dependencies.steps can invoke native package managers such as cargo fetch, npm ci or pip before the build. Commands are started directly, without a shell, and arguments are passed separately. OdRdza does not install host system packages automatically; install those with the package manager for your platform.
 
 ## Repository signatures
 
-RDZA supports Ed25519-signed indexes. Add a trusted public key (32 bytes, Base64-encoded):
+COLA supports Ed25519-signed indexes. Add a trusted public key (32 bytes, Base64-encoded):
 
 ```sh
-rdza key add rdza-main <BASE64_PUBLIC_KEY>
+cola key add rdza-main <BASE64_PUBLIC_KEY>
 ```
 
 Set this in `~/.rdza/config.toml`:
@@ -137,40 +137,44 @@ A signed index contains a `signature` object with `key_id` and `signature`. The 
 
 ## Tor transport
 
-RDZA can route registry-index and package-archive downloads through a local Tor SOCKS5 proxy with remote DNS resolution:
+COLA can route registry-index and package-archive downloads through a local Tor SOCKS5 proxy with remote DNS resolution:
 
 ```sh
-rdza transport-tor on
-rdza transport-tor on socks5h://127.0.0.1:9050
-rdza transport-tor status
-rdza transport-tor test
-rdza transport-tor off
+cola transport-tor on
+cola transport-tor on socks5h://127.0.0.1:9050
+cola transport-tor status
+cola transport-tor test
+cola transport-tor off
 ```
 
-Requires a running Tor service (for example a local daemon on port 9050 or Tor Browser on 9150). The setting is stored in `~/.rdza/config.toml` under `[transport]`. `RDZA_TOR_PROXY` can override the proxy. RDZA does not install or launch Tor automatically. TLS verification remains enabled. This transport covers HTTP(S) requests made by the RDZA client; it does not tunnel Git commands launched as external processes.
+Requires a running Tor service (for example a local daemon on port 9050 or Tor Browser on 9150). The setting is stored in `~/.rdza/config.toml` under `[transport]`. `COLA_TOR_PROXY` can override the proxy. COLA does not install or launch Tor automatically. TLS verification remains enabled. This transport covers HTTP(S) requests made by the COLA client; it does not tunnel Git commands launched as external processes.
 
 ## Security and limitations
 
-RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.
+COLA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `COLA_HOME` changes the prefix.
 
-Publisher signatures, a full lockfile-backed `rdza sync` workflow, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
+Publisher signatures, a full lockfile-backed `cola sync` workflow, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
 
 ## Build backends
 
-RDZA supports Cargo, CMake, Make, npm, Python, Gradle/Kotlin and OdRdza. OdRdza is a configurable backend described in OdRdza.rdza.
+COLA supports Cargo, CMake, Make, npm, Python, Gradle/Kotlin and OdRdza. OdRdza is a configurable backend described in OdRdza.rdza.
 
 ```sh
-rdza build                         # auto-detect
-rdza build --system odrdza
-rdza odrdza deps
-rdza odrdza configure
-rdza odrdza build
-rdza odrdza test
-rdza odrdza check
-rdza odrdza install
-rdza odrdza package
-rdza odrdza clean
-rdza odrdza rebuild
+cola build                         # auto-detect
+cola build --system odrdza
+cola odcola deps
+cola odcola configure
+cola odcola build
+cola odcola test
+cola odcola check
+cola odcola install
+cola odcola package
+cola odcola clean
+cola odcola rebuild
 ```
 
 See docs/odrdza.md for the descriptor format.
+
+## File encryption
+
+COLA includes age-format file encryption: `cola crypto encrypt FILE` and `cola crypto decrypt FILE.age`. Passphrases are prompted without echo, output files are never overwritten, and Unix output permissions are restricted to `0600`. File encryption is separate from Ed25519 package-index signature verification. See `docs/cola-crypto.md`.

@@ -1,0 +1,9 @@
+# Copy to cola-modules.toml and edit for tools installed on this host.
+# Each command is executed directly (no shell). Only use trusted executable names.
+[[modules]]
+name = "Example extra tool"
+program = "example-tool"
+version_args = ["--version"]
+# Optional checks are run only with: cola audit --run
+check_args = ["self-test"]
+required = false

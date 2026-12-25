@@ -52,7 +52,7 @@ fn draw(
     let mut out = io::stdout();
     queue!(out, MoveTo(0, 0), SetBackgroundColor(Color::DarkGreen), SetForegroundColor(Color::White), Clear(ClearType::All),
         SetForegroundColor(Color::White),
-        Print(" RDZA  |  INTERACTIVE PACKAGE MANAGER"),
+        Print(" COLA  |  INTERACTIVE PACKAGE MANAGER"),
         SetForegroundColor(Color::White), SetBackgroundColor(Color::DarkGreen), Print(format!("    {} packages\r\n", visible.len())))?;
     queue!(out, SetForegroundColor(Color::White),
         Print(" [Tab] all/installed  [/] search  [R] refresh  [I] install  [D] remove  [Q] quit\r\n"),

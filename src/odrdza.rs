@@ -70,17 +70,15 @@ fn command_available(program: &str, cwd: &Path) -> bool {
     }
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
         let candidate = dir.join(program);
-        if candidate.is_file() {
-            return true;
-        }
         #[cfg(windows)]
         {
-            return [".exe", ".cmd", ".bat"].iter()
-                .any(|ext| dir.join(format!("{program}{ext}")).is_file());
+            candidate.is_file()
+                || [".exe", ".cmd", ".bat"].iter()
+                    .any(|ext| dir.join(format!("{program}{ext}")).is_file())
         }
         #[cfg(not(windows))]
         {
-            false
+            candidate.is_file()
         }
     })
 }

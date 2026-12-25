@@ -167,6 +167,23 @@ pub fn clean(args: &[String]) -> Result<(), String> {
     clean_with(backend, &root)
 }
 
+pub fn odrdza_action(args: &[String]) -> Result<(), String> {
+    let action = args.first().ok_or_else(|| {
+        format!("usage: rdza odrdza <{}> [--dir DIR]", crate::odrdza::actions().join("|"))
+    })?;
+    if action == "help" || action == "--help" || action == "-h" {
+        println!("OdRdza actions: {}", crate::odrdza::actions().join(", "));
+        return Ok(());
+    }
+    let (root, system, extra) = project_root(&args[1..])?;
+    if let Some(selected) = system.as_deref() {
+        if selected != "odrdza" && selected != "auto" {
+            return Err("rdza odrdza accepts only --system odrdza".into());
+        }
+    }
+    crate::odrdza::run(&root, action, &extra)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,21 +227,4 @@ steps = [{ program = "cargo" }]"#).unwrap();
         let d = tempfile::tempdir().unwrap();
         assert!(detect_backend(d.path(), Some("unknown")).is_err());
     }
-}
-
-pub fn odrdza_action(args: &[String]) -> Result<(), String> {
-    let action = args.first().ok_or_else(|| {
-        format!("usage: rdza odrdza <{}> [--dir DIR]", crate::odrdza::actions().join("|"))
-    })?;
-    if action == "help" || action == "--help" || action == "-h" {
-        println!("OdRdza actions: {}", crate::odrdza::actions().join(", "));
-        return Ok(());
-    }
-    let (root, system, extra) = project_root(&args[1..])?;
-    if let Some(selected) = system.as_deref() {
-        if selected != "odrdza" && selected != "auto" {
-            return Err("rdza odrdza accepts only --system odrdza".into());
-        }
-    }
-    crate::odrdza::run(&root, action, &extra)
 }
