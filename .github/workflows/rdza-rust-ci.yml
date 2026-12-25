@@ -16,6 +16,10 @@ jobs:
     name: Format the complete Rust workspace
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    env:
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: init.defaultObjectFormat
+      GIT_CONFIG_VALUE_0: sha256
     permissions:
       contents: write
     timeout-minutes: 15
@@ -52,6 +56,10 @@ jobs:
     needs: [format]
     if: always() && (needs.format.result == 'success' || needs.format.result == 'skipped')
     runs-on: ubuntu-latest
+    env:
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: init.defaultObjectFormat
+      GIT_CONFIG_VALUE_0: sha256
     permissions:
       contents: read
     timeout-minutes: 30
