@@ -4,6 +4,13 @@ Wszystkie istotne zmiany w projekcie RDZA są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
+### Added
+- Polecenie `rdza doctor` diagnozujące wymagane narzędzia kompilacji, liblzma i opcjonalne runtime'y.
+- Skrypt `scripts/termux-smoke.sh` do weryfikacji środowiska i testów bezpośrednio w Termux.
+
+### Security / CI
+- Przypięto akcje GitHub Actions do pełnych SHA commitów.
+
 ### Dodane
 - Instalowanie lokalnych archiwów `.tar`, `.tar.gz`, `.tar.xz` i `.tar.zst`.
 - Import pakietów `.deb` do prywatnego katalogu RDZA; obsługa metadanych Debian oraz archiwów danych gzip, xz i zstd.
