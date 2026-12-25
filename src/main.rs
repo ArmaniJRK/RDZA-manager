@@ -369,6 +369,75 @@ fn deb_member<'a>(members: &'a BTreeMap<String, &'a [u8]>, prefix: &str) -> Resu
     if matches.next().is_some() { return Err(format!("Debian package contains multiple {prefix} members")); }
     Ok((found.0.as_str(), *found.1))
 }
+
+fn deb_control_text(tar_bytes: &[u8]) -> Result<String, String> {
+    validate_tar_payload(tar_bytes)?;
+    let mut archive = tar::Archive::new(Cursor::new(tar_bytes));
+    let entries = archive.entries().map_err(|e| format!("invalid Debian control archive: {e}"))?;
+    let mut found = None;
+    for entry in entries {
+        let mut entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path().map_err(|e| e.to_string())?;
+        let parts: Vec<_> = path.components().filter_map(|c| match c {
+            Component::CurDir => None,
+            Component::Normal(v) => Some(v.to_string_lossy().to_string()),
+            _ => Some(String::new()),
+        }).collect();
+        if parts.len() == 1 && parts[0] == "control" && entry.header().entry_type().is_file() {
+            if found.is_some() { return Err("duplicate control file in Debian package".into()); }
+            let bytes = read_bounded(&mut entry, 1024 * 1024)?;
+            found = Some(String::from_utf8(bytes).map_err(|_| "Debian control file is not UTF-8")?);
+        }
+    }
+    found.ok_or_else(|| "Debian package does not contain a control file".into())
+}
+fn parse_deb_fields(text: &str) -> BTreeMap<String, String> {
+    let mut fields = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with(' ') || line.starts_with('\\t') {
+            if let Some(key) = &current {
+                let value = fields.entry(key.clone()).or_insert_with(String::new);
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+        } else if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim().to_ascii_lowercase();
+            if !key.is_empty() {
+                fields.insert(key.clone(), value.trim().to_string());
+                current = Some(key);
+            }
+        } else {
+            current = None;
+        }
+    }
+    fields
+}
+fn debian_semver_version(debian_version: &str) -> String {
+    let original = debian_version.trim();
+    let (epoch, remainder) = original.split_once(':').unwrap_or(("0", original));
+    let epoch = if epoch.bytes().all(|b| b.is_ascii_digit()) { epoch } else { "0" };
+    let (upstream, _) = remainder.split_once('-').unwrap_or((remainder, "0"));
+    let mut numbers = Vec::new();
+    for component in upstream.split('.').take(3) {
+        let digits: String = component.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() { break; }
+        numbers.push(digits.parse::<u64>().unwrap_or(0));
+    }
+    if numbers.is_empty() { numbers.push(0); }
+    while numbers.len() < 3 { numbers.push(0); }
+    let fingerprint = &sha256(original.as_bytes())[..12];
+    format!("{}.{}.{}+deb.e{}.v{}", numbers[0], numbers[1], numbers[2], epoch, fingerprint)
+}
+fn deb_host_architecture() -> &'static str {
+    match env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "arm" => "armhf",
+        "x86" => "i386",
+        _ => "unsupported",
+    }
+}
 fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
     let index: RegistryIndex = serde_json::from_slice(&bytes)
