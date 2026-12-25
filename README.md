@@ -6,6 +6,31 @@ RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. O
 
 ## Budowanie i testy
 
+## Wymagania kompilacji
+
+Do kompilacji RDZA potrzebne są Rust stable, Cargo, kompilator C/C++ oraz narzędzia `pkg-config` i biblioteka deweloperska liblzma (dla `xz2`). Biblioteka zstd jest budowana przez zależność Rust.
+
+Przykład dla Termux:
+
+```sh
+pkg update
+pkg install rust clang pkg-config liblzma git
+cargo build --release
+cargo test --all-targets
+```
+
+Na Ubuntu/Debian:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config liblzma-dev
+cargo build --release
+cargo test --all-targets
+```
+
+RDZA może uruchamiać skrypty przez runtime zadeklarowany w manifeście. Interpreter musi być zainstalowany osobno (np. `python3`, `node` lub JVM). Obecnie RDZA nie zapewnia jeszcze pełnych backendów budowania źródeł Python, Node.js, Kotlin i C. Dla C należy dostarczyć gotowy plik wykonywalny jako pakiet `native` albo samodzielnie przygotować artefakt.
+
+
 ```sh
 cargo test
 cargo build --release
