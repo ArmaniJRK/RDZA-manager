@@ -326,6 +326,49 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     let tar_bytes = decode_tar_payload(bytes, ArchiveCompression::Gzip)?;
     unpack_tar_payload(&tar_bytes, dest, true)
 }
+
+fn read_local_file_limited(path: &Path) -> Result<Vec<u8>, String> {
+    let file = fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    read_bounded(file, MAX_DOWNLOAD_BYTES)
+}
+fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
+    if !bytes.starts_with(b"!<arch>\\n") {
+        return Err("invalid Debian package: missing ar archive signature".into());
+    }
+    let mut members = BTreeMap::new();
+    let mut offset = 8usize;
+    while offset < bytes.len() {
+        let header_end = offset.checked_add(60).ok_or("ar header offset overflow")?;
+        if header_end > bytes.len() { return Err("truncated Debian ar header".into()); }
+        let header = &bytes[offset..header_end];
+        if &header[58..60] != b"`\\n" { return Err("invalid Debian ar member header".into()); }
+        let raw_name = std::str::from_utf8(&header[..16]).map_err(|_| "invalid ar member name")?.trim();
+        if raw_name.is_empty() || raw_name.starts_with("#1/") || raw_name == "//" {
+            return Err("unsupported extended ar member name".into());
+        }
+        let name = raw_name.strip_suffix('/').unwrap_or(raw_name).to_string();
+        let size_text = std::str::from_utf8(&header[48..58]).map_err(|_| "invalid ar member size")?.trim();
+        if size_text.is_empty() || !size_text.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid ar member size".into());
+        }
+        let size: usize = size_text.parse().map_err(|_| "ar member size overflow")?;
+        let data_start = header_end;
+        let data_end = data_start.checked_add(size).ok_or("ar member size overflow")?;
+        if data_end > bytes.len() { return Err(format!("truncated Debian ar member: {name}")); }
+        if members.insert(name.clone(), &bytes[data_start..data_end]).is_some() {
+            return Err(format!("duplicate Debian ar member: {name}"));
+        }
+        offset = data_end.checked_add(size % 2).ok_or("ar padding offset overflow")?;
+        if offset > bytes.len() { return Err("missing Debian ar padding byte".into()); }
+    }
+    Ok(members)
+}
+fn deb_member<'a>(members: &'a BTreeMap<String, &'a [u8]>, prefix: &str) -> Result<(&'a str, &'a [u8]), String> {
+    let mut matches = members.iter().filter(|(name, _)| name.starts_with(prefix));
+    let found = matches.next().ok_or_else(|| format!("Debian package is missing {prefix}"))?;
+    if matches.next().is_some() { return Err(format!("Debian package contains multiple {prefix} members")); }
+    Ok((found.0.as_str(), *found.1))
+}
 fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
     let index: RegistryIndex = serde_json::from_slice(&bytes)
