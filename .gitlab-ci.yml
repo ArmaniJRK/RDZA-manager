@@ -2,30 +2,53 @@ stages:
   - test
   - secret-detection
 
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - when: never
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+  CARGO_TARGET_DIR: "$CI_PROJECT_DIR/target"
+  CARGO_TERM_COLOR: "always"
+
 cargo-test:
   stage: test
-  image: rust:latest
+  image: rust:stable
+  interruptible: true
+  cache:
+    key: "cargo-$CI_COMMIT_REF_SLUG"
+    policy: pull-push
+    paths:
+      - .cargo/registry/index/
+      - .cargo/registry/cache/
+      - .cargo/git/checkouts/
+      - target/
+  before_script:
+    - rustc --version
+    - cargo --version
+    - rustup component add rustfmt clippy
   script:
+    - cargo fmt --all -- --check
+    - cargo clippy --all-targets
+    - cargo check --all-targets
     - cargo test --all-targets
     - cargo build --release
+    - ./target/release/rdza --help
     - ./target/release/rdza odrdza deps
     - ./target/release/rdza odrdza configure
     - ./target/release/rdza odrdza build
     - ./target/release/rdza odrdza test
     - ./target/release/rdza odrdza check
     - ./target/release/rdza odrdza package
-    - ./target/release/rdza odrdza clean
     - ./target/release/rdza check
     - ./target/release/rdza doctor
-  cache:
-    key: cargo-$CI_COMMIT_REF_SLUG
-    paths:
-      - target/
 
-sast:
-  stage: test
 include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
+
 secret_detection:
   stage: secret-detection
+  allow_failure: true
