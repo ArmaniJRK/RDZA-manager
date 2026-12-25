@@ -1271,7 +1271,7 @@ fn main() {
                         install_registry_transaction(&release, &idx)
                     }
                 }
-            })()
+            })();
             result.unwrap_or_else(|e| fail(e));
         }
         "remove" | "uninstall" => {
