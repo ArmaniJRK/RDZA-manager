@@ -286,11 +286,113 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     if !status.success() { return Err(format!("application exited with {status}")); }
     Ok(())
 }
+fn download_package(spec: &str) -> Result<PathBuf, String> {
+    let (name, requirement) = spec.split_once('@').unwrap_or((spec, "*"));
+    if !valid_name(name) { return Err("invalid package name".into()); }
+    let index = fetch_index()?;
+    let release = choose_version(&index, name, requirement)?;
+    let bytes = download(&release.url)?;
+    if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
+        return Err(format!("SHA-256 verification failed for {name} {}", release.version));
+    }
+    let cache = root().join("cache");
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    let path = cache.join(format!("{name}-{}.tar.gz", release.version));
+    fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+fn list_outdated() -> Result<(), String> {
+    let index = fetch_index()?;
+    let rows = installed().map_err(|e| e.to_string())?;
+    let names: BTreeSet<String> = rows.iter().map(|row| row.0.clone()).collect();
+    let mut found = false;
+    for name in names {
+        let current = rows.iter().filter(|row| row.0 == name)
+            .filter_map(|row| Version::parse(&row.1).ok()).max();
+        let latest = match choose_version(&index, &name, "*") {
+            Ok(release) => Version::parse(&release.version).map_err(|e| e.to_string())?,
+            Err(_) => continue,
+        };
+        if let Some(current) = current {
+            if latest > current {
+                println!("{name} {current} -> {latest}");
+                found = true;
+            }
+        }
+    }
+    if !found { println!("All installed packages are up to date."); }
+    Ok(())
+}
+
+fn check_installed_packages() -> Result<(), String> {
+    let rows = installed().map_err(|e| e.to_string())?;
+    let mut versions: BTreeMap<String, Vec<Version>> = BTreeMap::new();
+    for (name, version, _, _) in &rows {
+        if let Ok(parsed) = Version::parse(version) {
+            versions.entry(name.clone()).or_default().push(parsed);
+        }
+    }
+
+    let mut problems = Vec::new();
+    for (name, version, _, _) in &rows {
+        let manifest = read_manifest(&package_dir(name, version))?;
+        for (dependency, requirement) in &manifest.dependencies {
+            let req = VersionReq::parse(requirement)
+                .map_err(|e| format!("invalid dependency requirement {dependency}: {e}"))?;
+            let satisfied = versions.get(dependency)
+                .map(|available| available.iter().any(|version| req.matches(version)))
+                .unwrap_or(false);
+            if !satisfied {
+                problems.push(format!("{name} {version}: missing {dependency} {requirement}"));
+            }
+        }
+    }
+
+    if problems.is_empty() {
+        println!("Installed package dependencies are consistent.");
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
+fn cache_command(args: &[String]) -> Result<(), String> {
+    let cache = root().join("cache");
+    match args.first().map(String::as_str).unwrap_or("list") {
+        "list" | "ls" => {
+            if !cache.exists() {
+                println!("Package cache is empty.");
+                return Ok(());
+            }
+            let mut entries = Vec::new();
+            for entry in fs::read_dir(&cache).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                if entry.file_type().map_err(|e| e.to_string())?.is_file() {
+                    entries.push(entry.path());
+                }
+            }
+            entries.sort();
+            if entries.is_empty() { println!("Package cache is empty."); }
+            for path in entries { println!("{}", path.display()); }
+            Ok(())
+        }
+        "clean" | "clear" => {
+            if cache.exists() {
+                fs::remove_dir_all(&cache).map_err(|e| format!("cannot clear {}: {e}", cache.display()))?;
+            }
+            println!("Package cache cleared.");
+            Ok(())
+        }
+        other => Err(format!("unknown cache action '{other}' (available: list, clean)")),
+    }
+}
+
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nUŻYCIE:\n  rdza init [KATALOG]\n  rdza install <ŚCIEŻKA|GIT_URL|PAKIET[@WERSJA]>\n  rdza update [PAKIET]\n  rdza remove <NAZWA>\n  rdza list\n  rdza search <TEKST>\n  rdza info <NAZWA>\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n\nBackend budowania: OdRdza.rdza. Manifest pakietu nadal znajduje się w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
-        println!("RDZA 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n\nBuild backend descriptor: OdRdza.rdza. The package manifest remains rdza.toml.");
+        println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
 }
 fn main() {
@@ -300,6 +402,7 @@ fn main() {
         "--help" | "-h" | "help" => usage(),
         "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),
         "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
+        "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
@@ -341,17 +444,29 @@ fn main() {
             found.sort_by(|a,b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
             for p in found { println!("{} {}  {}",p.name,p.version,p.url); }
         }
-        "info" => {
+        "info" | "show" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza info <NAME>"));
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
         "registry" => println!("{}", i18n::tr("registry", &registry_url())),
+        "download" => {
+            let spec = rest.first().unwrap_or_else(|| fail("usage: rdza download <PACKAGE[@VERSION]>"));
+            let path = download_package(spec).unwrap_or_else(|e| fail(e));
+            println!("Downloaded to {}", path.display());
+        }
+        "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
+        "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
+        "freeze" => {
+            let rows = installed().unwrap_or_else(|e| fail(e));
+            for (name, version, _, _) in rows { println!("{name}=={version}"); }
+        }
+        "cache" => cache_command(&rest).unwrap_or_else(|e| fail(e)),
         "run" => {
             let name = rest.first().unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));
         }
-        "update" => {
+        "update" | "upgrade" => {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             let rows = installed().unwrap_or_else(|e| fail(e));
             let wanted: BTreeSet<String> = if let Some(name) = rest.first() { [name.clone()].into_iter().collect() } else { rows.iter().map(|r| r.0.clone()).collect() };
