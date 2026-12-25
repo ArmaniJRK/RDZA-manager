@@ -104,16 +104,50 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes nikto
-      - name: Scan explicitly supplied HTTP/HTTPS target
+      - name: Validate target and scan
         env:
           RDZA_NIKTO_TARGET: ${{ inputs.nikto_target }}
         run: |
           set -eu
-          case "$RDZA_NIKTO_TARGET" in
-            http://*|https://*) ;;
-            *) echo "Target must be an explicit HTTP/HTTPS URL"; exit 2 ;;
-          esac
-          nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from urllib.parse import urlsplit
+
+          raw = os.environ.get("RDZA_NIKTO_TARGET", "").strip()
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("http", "https"):
+              raise SystemExit("Target must use http:// or https://")
+          if not parsed.hostname or parsed.username or parsed.password:
+              raise SystemExit("Target must contain a hostname and no embedded credentials")
+          if parsed.query or parsed.fragment:
+              raise SystemExit("Query strings and fragments are not accepted as scan targets")
+          try:
+              port = parsed.port or (443 if parsed.scheme == "https" else 80)
+          except ValueError:
+              raise SystemExit("Invalid target port")
+          if not 1 <= port <= 65535:
+              raise SystemExit("Target port is outside the valid range")
+          print(f"host={parsed.hostname}")
+          print(f"port={port}")
+          print(f"ssl={'yes' if parsed.scheme == 'https' else 'no'}")
+          print(f"root={parsed.path or '/'}")
+          PY
+          # Values are emitted as GitHub step outputs by the validation script.
+          python3 - <<'PY' > /tmp/nikto-target.env
+          import os
+          from urllib.parse import urlsplit
+          u = urlsplit(os.environ["RDZA_NIKTO_TARGET"].strip())
+          port = u.port or (443 if u.scheme == "https" else 80)
+          print("NIKTO_HOST=" + u.hostname)
+          print("NIKTO_PORT=" + str(port))
+          print("NIKTO_SSL=" + ("1" if u.scheme == "https" else "0"))
+          print("NIKTO_ROOT=" + (u.path or "/"))
+          PY
+          . /tmp/nikto-target.env
+          args=(-host "$NIKTO_HOST" -port "$NIKTO_PORT" -output nikto-report.json -Format json)
+          if [ "$NIKTO_SSL" = "1" ]; then args+=(-ssl); fi
+          if [ "$NIKTO_ROOT" != "/" ]; then args+=(-root "$NIKTO_ROOT"); fi
+          nikto "${args[@]}"
       - name: Store report
         if: always()
         uses: actions/upload-artifact@v4
