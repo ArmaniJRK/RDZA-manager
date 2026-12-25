@@ -161,7 +161,7 @@ pub fn run() -> Result<(), String> {
                     else {
                         let name = item.name.clone();
                         status = format!("Remove {name}? press y to confirm, any other key cancels");
-                        draw(&items, selected, &query, searching, installed_only, &status)?;
+                        draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
                         if event::poll(Duration::from_secs(10)).map_err(|e| e.to_string())? {
                             if let Event::Key(confirm) = event::read().map_err(|e| e.to_string())? {
                                 if confirm.code == KeyCode::Char('y') {
