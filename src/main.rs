@@ -482,7 +482,7 @@ fn install_deb_file(path: &Path, visiting: &mut BTreeSet<String>) -> Result<(), 
         let quoted_version = serde_json::to_string(&version).map_err(|e| e.to_string())?;
         let quoted_target = serde_json::to_string(host_target()).map_err(|e| e.to_string())?;
         let manifest = format!(
-            "[package]\\nname = {quoted_name}\\nversion = {quoted_version}\\ndescription = {quoted_description}\\nkind = \"library\"\\nlanguage = \"native\"\\ntarget = {quoted_target}\\n"
+            "[package]\nname = {quoted_name}\nversion = {quoted_version}\ndescription = {quoted_description}\nkind = \"library\"\nlanguage = \"native\"\ntarget = {quoted_target}\n"
         );
         fs::write(&manifest_path, manifest).map_err(|e| e.to_string())?;
         fs::write(temp.join(".rdza-deb-version"), original_version).map_err(|e| e.to_string())?;
@@ -648,7 +648,7 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 fn usage() {
-    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
+    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
 }
 fn main() {
     let mut args = env::args().skip(1); let Some(cmd) = args.next() else { usage(); return; };
@@ -825,7 +825,7 @@ mod tests {
         append_member(&mut archive, "debian-binary", b"2.0\n");
         append_member(&mut archive, "control.tar.gz", b"abc");
         let members = parse_ar_members(&archive).unwrap();
-        assert_eq!(members.get("debian-binary").unwrap().to_vec(), b"2.0\n");
+        assert_eq!(*members.get("debian-binary").unwrap(), &b"2.0\n"[..]);
         assert_eq!(*members.get("control.tar.gz").unwrap(), &b"abc"[..]);
     }
     #[test]
