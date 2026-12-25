@@ -53,7 +53,7 @@ fn validate_program(program: &str) -> Result<(), String> {
 
 fn execute(spec: &ModuleSpec, run_check: bool) -> Result<String, String> {
     validate_program(&spec.program)?;
-    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && env::var("COLA_NIKTO_TARGET").is_err() {
+    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && !spec.check_args.is_empty() && env::var("COLA_NIKTO_TARGET").is_err() {
         return Err("scan not started: set COLA_NIKTO_TARGET to an explicitly authorized HTTP/HTTPS staging URL; version detection only is safe by default".into());
     }
     let args = if run_check && !spec.check_args.is_empty() { &spec.check_args } else { &spec.version_args };
