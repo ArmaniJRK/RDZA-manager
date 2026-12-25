@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased
+- Add optional Tor SOCKS5 transport for RDZA HTTP(S) downloads (`rdza transport-tor`).
+
+- Add optional Ed25519 registry-index signatures, trusted-key management, multiple HTTPS registries, and exact-version lockfile synchronization.
+
+- Add named HTTPS repositories, reusable package profiles, transaction history, install locking, dependency lockfile generation, and pre-install dependency planning.
+
+- Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.
+- Protect reverse dependencies and add `rdza doctor` plus `rdza lock` snapshot export.
+- Require confirmation of dependency installation plans in RDZA TUI.
+
+- Add an aptitude-style interactive terminal package manager (RDZA TUI) with search, installed-only view, refresh, install and confirmed removal.
+
+- Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.
+- Add RDZA package commands: download, outdated, check, freeze and cache management; add apt/pip-style aliases.
+
+- Extracted the RDZA Rust package manager into its own repository.
+- Added the `rdza-build` module with `rdza build` and `rdza clean` commands.
+- Added bilingual documentation and Rust CI checks.
