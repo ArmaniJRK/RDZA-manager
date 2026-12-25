@@ -1,5 +1,4 @@
-//! OdRdza build backend.
-//! The .rdza file is a build descriptor, not a package-manager manifest.
+//! OdRdza: configurable build backend used alongside Cargo, CMake and Make.
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -16,7 +15,7 @@ struct Dependencies {
     tools: Vec<String>,
     #[serde(default)]
     libraries: Vec<String>,
-    /// Native package-manager steps such as cargo fetch, npm ci or pip install.
+    /// Commands that fetch/prepare language-specific dependencies.
     #[serde(default)]
     steps: Vec<Step>,
 }
@@ -25,7 +24,17 @@ struct Dependencies {
 struct Descriptor {
     #[serde(default)]
     dependencies: Dependencies,
+    #[serde(default)]
+    configure: Option<Plan>,
     build: Plan,
+    #[serde(default)]
+    test: Option<Plan>,
+    #[serde(default)]
+    check: Option<Plan>,
+    #[serde(default)]
+    install: Option<Plan>,
+    #[serde(default)]
+    package: Option<Plan>,
     #[serde(default)]
     clean: Option<Plan>,
 }
@@ -54,10 +63,10 @@ fn read_descriptor(root: &Path) -> Result<Descriptor, String> {
     toml::from_str(&source).map_err(|e| format!("invalid {}: {e}", DESCRIPTOR))
 }
 
-fn command_available(program: &str, root: &Path) -> bool {
+fn command_available(program: &str, cwd: &Path) -> bool {
     let path = Path::new(program);
     if path.components().count() > 1 || path.is_absolute() {
-        return if path.is_absolute() { path.is_file() } else { root.join(path).is_file() };
+        return if path.is_absolute() { path.is_file() } else { cwd.join(path).is_file() };
     }
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
         let candidate = dir.join(program);
@@ -97,6 +106,27 @@ fn step_cwd(root: &Path, step: &Step) -> Result<PathBuf, String> {
     Ok(path_real)
 }
 
+fn validate_step_program(root: &Path, step: &Step) -> Result<(), String> {
+    if step.program.trim().is_empty() {
+        return Err("OdRdza step has an empty program".into());
+    }
+    let cwd = step_cwd(root, step)?;
+    if !command_available(&step.program, &cwd) {
+        return Err(format!("missing required step program '{}' (install it or check the step cwd)", step.program));
+    }
+    Ok(())
+}
+
+fn pkg_config_program(root: &Path) -> Option<&'static str> {
+    if command_available("pkg-config", root) {
+        Some("pkg-config")
+    } else if command_available("pkgconf", root) {
+        Some("pkgconf")
+    } else {
+        None
+    }
+}
+
 fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan], include_prepare: bool) -> Result<(), String> {
     let tools: BTreeSet<String> = dependencies.tools.iter().cloned().collect();
     for tool in tools {
@@ -117,9 +147,8 @@ fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan],
     }
 
     if !dependencies.libraries.is_empty() {
-        let pkg_config = if command_available("pkg-config", root) { "pkg-config" } else if command_available("pkgconf", root) { "pkgconf" } else {
-            return Err("OdRdza needs pkg-config or pkgconf to check native libraries; install one first".into());
-        };
+        let pkg_config = pkg_config_program(root)
+            .ok_or("OdRdza needs pkg-config or pkgconf to check native libraries; install one first")?;
         for library in &dependencies.libraries {
             let status = Command::new(pkg_config)
                 .args(["--exists", library])
@@ -133,28 +162,59 @@ fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan],
     Ok(())
 }
 
-fn validate_step_program(root: &Path, step: &Step) -> Result<(), String> {
-    if step.program.trim().is_empty() {
-        return Err("OdRdza step has an empty program".into());
+fn library_environment(root: &Path, dependencies: &Dependencies) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut values = std::collections::BTreeMap::new();
+    if dependencies.libraries.is_empty() {
+        return Ok(values);
     }
-    let cwd = step_cwd(root, step)?;
-    if !command_available(&step.program, &cwd) {
-        return Err(format!("missing required step program '{}' (install it or check the step cwd)", step.program));
+    let pkg_config = pkg_config_program(root)
+        .ok_or("OdRdza needs pkg-config or pkgconf to export native library flags")?;
+
+    let output_for = |flag: &str| -> Result<String, String> {
+        let output = Command::new(pkg_config)
+            .arg(flag)
+            .args(&dependencies.libraries)
+            .output()
+            .map_err(|e| format!("cannot run {pkg_config}: {e}"))?;
+        if !output.status.success() {
+            return Err(format!("{pkg_config} {flag} failed for declared native libraries"));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+
+    let cflags = output_for("--cflags")?;
+    let libs = output_for("--libs")?;
+    values.insert("ODRDZA_CFLAGS".into(), cflags.clone());
+    values.insert("ODRDZA_LIBS".into(), libs.clone());
+
+    for key in ["CFLAGS", "CPPFLAGS", "CXXFLAGS"] {
+        let inherited = env::var(key).unwrap_or_default();
+        let combined = [inherited, cflags.clone()].into_iter()
+            .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ");
+        values.insert(key.into(), combined);
     }
-    Ok(())
+    for key in ["LDFLAGS", "LIBS"] {
+        let inherited = env::var(key).unwrap_or_default();
+        let combined = [inherited, libs.clone()].into_iter()
+            .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ");
+        values.insert(key.into(), combined);
+    }
+    Ok(values)
 }
-fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Result<(), String> {
+
+fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str,
+                dependency_env: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
     if plan.steps.is_empty() {
         return Err(format!("OdRdza {label} plan has no steps"));
     }
     for (index, step) in plan.steps.iter().enumerate() {
         let cwd = step_cwd(root, step)?;
         let mut command = Command::new(&step.program);
-        command.args(&step.args).current_dir(cwd).envs(&step.env);
+        command.args(&step.args).current_dir(cwd).envs(dependency_env).envs(&step.env);
         if index + 1 == plan.steps.len() {
             command.args(extra);
         }
-        eprintln!("[OdRdza] {} {}", step.program, step.args.join(" "));
+        eprintln!("[OdRdza:{label}] {} {}", step.program, step.args.join(" "));
         let status = command.status()
             .map_err(|e| format!("cannot start OdRdza step '{}': {e}", step.program))?;
         if !status.success() {
@@ -164,24 +224,75 @@ fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Resu
     Ok(())
 }
 
-pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
-    let descriptor = read_descriptor(root)?;
-    check_dependencies(root, &descriptor.dependencies, &[&descriptor.build], true)?;
-    if !descriptor.dependencies.steps.is_empty() {
-        let prepare = Plan { steps: descriptor.dependencies.steps.clone() };
-        execute_plan(root, &prepare, &[], "dependency preparation")?;
+fn prepare_dependencies(root: &Path, descriptor: &Descriptor) -> Result<(), String> {
+    if descriptor.dependencies.steps.is_empty() {
+        return Ok(());
     }
-    execute_plan(root, &descriptor.build, extra, "build")
+    let plan = Plan { steps: descriptor.dependencies.steps.clone() };
+    execute_plan(root, &plan, &[], "dependencies", &std::collections::BTreeMap::new())
 }
 
-pub fn clean(root: &Path) -> Result<(), String> {
+fn selected_plan<'a>(descriptor: &'a Descriptor, action: &str) -> Result<&'a Plan, String> {
+    match action {
+        "configure" => descriptor.configure.as_ref(),
+        "test" => descriptor.test.as_ref(),
+        "check" => descriptor.check.as_ref(),
+        "install" => descriptor.install.as_ref(),
+        "package" => descriptor.package.as_ref(),
+        "clean" => descriptor.clean.as_ref(),
+        _ => None,
+    }.ok_or_else(|| format!("OdRdza action '{action}' is not configured in {DESCRIPTOR}"))
+}
+
+pub fn actions() -> &'static [&'static str] {
+    &["deps", "configure", "build", "test", "check", "install", "package", "clean", "rebuild"]
+}
+
+pub fn run(root: &Path, action: &str, extra: &[String]) -> Result<(), String> {
     let descriptor = read_descriptor(root)?;
-    let Some(plan) = descriptor.clean.as_ref() else {
-        eprintln!("[OdRdza] no clean steps configured");
-        return Ok(());
-    };
-    check_dependencies(root, &descriptor.dependencies, &[plan], false)?;
-    execute_plan(root, plan, &[], "clean")
+    if !actions().contains(&action) {
+        return Err(format!("unknown OdRdza action '{action}' (available: {})", actions().join(", ")));
+    }
+
+    if action == "deps" {
+        check_dependencies(root, &descriptor.dependencies, &[], true)?;
+        return prepare_dependencies(root, &descriptor);
+    }
+
+    if action == "rebuild" {
+        if descriptor.clean.is_some() {
+            run(root, "clean", &[])?;
+        }
+        return run(root, "build", extra);
+    }
+
+    if action == "build" {
+        let mut plans: Vec<&Plan> = Vec::new();
+        if let Some(configure) = descriptor.configure.as_ref() {
+            plans.push(configure);
+        }
+        plans.push(&descriptor.build);
+        check_dependencies(root, &descriptor.dependencies, &plans, true)?;
+        prepare_dependencies(root, &descriptor)?;
+        if let Some(configure) = descriptor.configure.as_ref() {
+            let env = library_environment(root, &descriptor.dependencies)?;
+            execute_plan(root, configure, &[], "configure", &env)?;
+        }
+        let env = library_environment(root, &descriptor.dependencies)?;
+        return execute_plan(root, &descriptor.build, extra, "build", &env);
+    }
+
+    if action == "clean" {
+        let plan = selected_plan(&descriptor, action)?;
+        check_dependencies(root, &descriptor.dependencies, &[plan], false)?;
+        return execute_plan(root, plan, extra, action, &std::collections::BTreeMap::new());
+    }
+
+    let plan = selected_plan(&descriptor, action)?;
+    check_dependencies(root, &descriptor.dependencies, &[plan], true)?;
+    prepare_dependencies(root, &descriptor)?;
+    let env = library_environment(root, &descriptor.dependencies)?;
+    execute_plan(root, plan, extra, action, &env)
 }
 
 #[cfg(test)]
@@ -189,26 +300,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_build_steps_and_dependency_lists() {
+    fn parses_backend_actions_and_dependency_lists() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(DESCRIPTOR), r#"
 [dependencies]
-tools = ["cargo"]
+tools = ["cargo", "pkg-config"]
 libraries = ["zlib"]
 steps = [{ program = "cargo", args = ["fetch"] }]
 
+[configure]
+steps = [{ program = "cmake", args = ["-S", ".", "-B", "build"] }]
+
 [build]
-steps = [{ program = "cargo", args = ["build", "--release"] }]
+steps = [{ program = "cmake", args = ["--build", "build"] }]
+
+[test]
+steps = [{ program = "ctest", args = ["--test-dir", "build"] }]
+
+[check]
+steps = [{ program = "cargo", args = ["check"] }]
+
+[install]
+steps = [{ program = "cmake", args = ["--install", "build"] }]
+
+[package]
+steps = [{ program = "tar", args = ["-czf", "package.tar.gz", "build"] }]
 
 [clean]
-steps = [{ program = "cargo", args = ["clean"] }]
+steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }]
 "#).unwrap();
         let descriptor = read_descriptor(dir.path()).unwrap();
-        assert_eq!(descriptor.dependencies.tools, vec!["cargo"]);
+        assert_eq!(descriptor.dependencies.tools, vec!["cargo", "pkg-config"]);
         assert_eq!(descriptor.dependencies.libraries, vec!["zlib"]);
         assert_eq!(descriptor.dependencies.steps[0].args, vec!["fetch"]);
-        assert_eq!(descriptor.build.steps[0].program, "cargo");
-        assert_eq!(descriptor.clean.unwrap().steps[0].args, vec!["clean"]);
+        assert_eq!(descriptor.configure.unwrap().steps[0].program, "cmake");
+        assert_eq!(descriptor.test.unwrap().steps[0].args, vec!["--test-dir", "build"]);
+        assert_eq!(descriptor.check.unwrap().steps[0].args, vec!["check"]);
+        assert_eq!(descriptor.install.unwrap().steps[0].args, vec!["--install", "build"]);
+        assert_eq!(descriptor.package.unwrap().steps[0].args, vec!["-czf", "package.tar.gz", "build"]);
+        assert_eq!(descriptor.clean.unwrap().steps[0].args, vec!["--build", "build", "--target", "clean"]);
     }
 
     #[test]
