@@ -113,7 +113,7 @@ fn expr_for(expr: &str, target: Lang) -> String {
     let mut e = expr.trim().trim_end_matches(';').to_string();
     match target {
         Lang::Python => { e = e.replace("true", "True").replace("false", "False").replace("null", "None").replace("nil", "None"); }
-        Lang::Rust => { e = e.replace("true", "true").replace("false", "false").replace("null", "None").replace("nil", "None"); }
+        Lang::Rust => { e = e.replace("null", "None").replace("nil", "None"); }
         Lang::C | Lang::Node | Lang::Kotlin => { e = e.replace("True", "true").replace("False", "false").replace("None", "null"); }
     }
     e
@@ -137,7 +137,8 @@ fn emit(stmts: &[Stmt], target: Lang) -> String {
                     Lang::Rust => format!("let {}{name} = {v};", if *mutable { "mut " } else { "" }),
                     Lang::Kotlin => format!("{} {name} = {v}", if *mutable { "var" } else { "val" }),
                     Lang::C => {
-                        let cty = ty.as_deref().map(|t| match t { "char*" | "char *" => "const char*", "bool" => "bool", "float" => "float", "double" => "double", "long" => "long", _ => "int" }).unwrap_or("int");
+                        let inferred = if v.starts_with('"') { "const char*" } else if v == "true" || v == "false" { "bool" } else if v.contains('.') { "double" } else { "int" };
+                        let cty = ty.as_deref().map(|t| match t { "char*" | "char *" => "const char*", "bool" => "bool", "float" => "float", "double" => "double", "long" => "long", _ => "int" }).unwrap_or(inferred);
                         format!("{cty} {name} = {v};")
                     }
                 }
@@ -237,6 +238,6 @@ mod tests {
         let ir = parse("int count = 7;\nprintf(\"ready\");", Lang::C).unwrap();
         let py = emit(&ir, Lang::Python);
         assert!(py.contains("count = 7"));
-        assert!(py.contains("print(ready)"));
+        assert!(py.contains("print(\"ready\")"));
     }
 }
