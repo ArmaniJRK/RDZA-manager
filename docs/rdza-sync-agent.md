@@ -21,6 +21,8 @@ mkdir -p "$HOME/.ssh"
 chmod 700 "$HOME/.ssh"
 ssh-keygen -t ed25519 -a 64 -f "$HOME/.ssh/rdza-sync-agent-github" -C "rdza-sync-agent-github"
 ssh-keygen -t ed25519 -a 64 -f "$HOME/.ssh/rdza-sync-agent-gitlab" -C "rdza-sync-agent-gitlab"
+eval "$(ssh-agent -s)"
+ssh-add "$HOME/.ssh/rdza-sync-agent-github" "$HOME/.ssh/rdza-sync-agent-gitlab"
 ```
 
 Add the contents of the two `.pub` files as write-enabled deploy keys to their
