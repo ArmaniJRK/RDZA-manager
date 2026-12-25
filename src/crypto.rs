@@ -95,7 +95,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str)
         .ok_or("usage: cola crypto <encrypt|decrypt> <INPUT> [--output OUTPUT]")?;
     if action == "--help" || action == "-h" {
-        println!("Usage:\\n  cola crypto encrypt <INPUT> [--output OUTPUT]\\n  cola crypto decrypt <INPUT.age> [--output OUTPUT]\\nPassphrases are requested without echo; files are never overwritten.");
+        println!("Usage:\n  cola crypto encrypt <INPUT> [--output OUTPUT]\n  cola crypto decrypt <INPUT.age> [--output OUTPUT]\nPassphrases are requested without echo; files are never overwritten.");
         return Ok(());
     }
     let input = args.get(1).ok_or("missing input file")?;
