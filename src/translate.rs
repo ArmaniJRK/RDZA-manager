@@ -158,7 +158,7 @@ fn emit(stmts: &[Stmt], target: Lang) -> String {
                     Lang::Node => format!("console.log({v});"),
                     Lang::Rust => format!("println!(\"{{}}\", {v});"),
                     Lang::Kotlin => format!("println({v})"),
-                    Lang::C => if v.starts_with('"') { format!("printf(\"%s\n\", {v});") } else { format!("printf(\"%d\n\", {v});") },
+                    Lang::C => format!("COLA_PRINT({v});"),
                 }
             }
             Stmt::Return(v) => match (target, v) {
