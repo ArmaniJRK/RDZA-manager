@@ -97,7 +97,7 @@ Non-Rust applications must explicitly declare a runtime and entrypoint. Native p
 
 ## Remote registry
 
-Default index: `registry/index.json`. Override it with `COLA_REGISTRY` or `~/.rdza/config.toml`.
+Default index: `registry/index.json`. Override it with `RDZA_REGISTRY` or `~/.rdza/config.toml`.
 
 Each release in the index contains a name, semver version, archive URL and SHA-256. The digest is checked before extraction. Archives contain `rdza.toml`; dependencies are resolved recursively and cycles are detected.
 
@@ -115,7 +115,7 @@ Rust dependencies are declared in `Cargo.toml`:
 
 ## OdRdza build backend
 
-OdRdza is a build backend, like CMake or Make. The OdRdza.cola file declares required tools, native system libraries, and build/clean command steps. It is auto-detected from the descriptor or can be selected explicitly with `cola build --system odrdza`.
+OdRdza is a build backend, like CMake or Make. The OdRdza.rdza file declares required tools, native system libraries, and build/clean command steps. It is auto-detected from the descriptor or can be selected explicitly with `cola build --system odrdza`.
 
 The backend checks tools on PATH and native libraries through pkg-config. dependencies.steps can invoke native package managers such as cargo fetch, npm ci or pip before the build. Commands are started directly, without a shell, and arguments are passed separately. OdRdza does not install host system packages automatically; install those with the package manager for your platform.
 
