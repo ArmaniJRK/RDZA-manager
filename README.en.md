@@ -52,6 +52,12 @@ some-library = "^1.2"
 
 Non-Rust applications must explicitly declare a runtime and entrypoint. Native packages must declare an exact target.
 
+## Installing archive files
+
+`rdza install ./package.tar` and `rdza install ./package.tar.gz` install local TAR archives. The archive must contain `rdza.toml` at its root (or inside one common top-level directory). `.tar.xz` and `.tar.zst` are also supported.
+
+`rdza install ./package.deb` reads metadata from `control` and files from `data.tar`. Gzip, xz and zstd compressed data archives are supported. Files are extracted into RDZA's private package directory (`~/.rdza/packages` or `RDZA_HOME`), never into `/usr`. Debian maintainer scripts are never executed, links and special archive entries are rejected, and `Depends` packages are not installed automatically. This is safe payload extraction, not system-level dpkg integration.
+
 ## Remote registry
 
 Default index: `registry/index.json`. Override it with `RDZA_REGISTRY` or `~/.rdza/config.toml`.
@@ -64,12 +70,12 @@ Rust dependencies are declared in `Cargo.toml`:
 - `reqwest` — HTTPS downloads for indexes and packages (rustls).
 - `serde`, `serde_json`, `toml` — manifests and index.
 - `semver` — versions and dependency constraints.
-- `flate2`, `tar` — `.tar.gz` archives.
+- `flate2`, `xz2`, `zstd`, `tar` — gzip/xz/zstd and TAR archives.
 - `sha2` — SHA-256 verification.
 - `tempfile` — isolated test directories.
 
 ## Security and limitations
 
-RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.
+RDZA verifies registry archive SHA-256, bounds downloads and decompression, validates archive paths and rejects symbolic/hard links. Installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix. Cargo build scripts are not run unless `RDZA_ALLOW_PACKAGE_BUILD=1` is set explicitly.
 
 Publisher signatures, a complete lockfile, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
