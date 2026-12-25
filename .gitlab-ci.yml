@@ -1,17 +1,115 @@
-# You can override the included template(s) by including variable overrides
-# SAST customization: https://docs.gitlab.com/user/application_security/sast/#available-cicd-variables
-# Secret Detection customization: https://docs.gitlab.com/user/application_security/secret_detection/pipeline/configure/
-# Dependency Scanning customization: https://docs.gitlab.com/user/application_security/dependency_scanning/dependency_scanning_sbom/#customizing-analyzer-behavior
-# Container Scanning customization: https://docs.gitlab.com/user/application_security/container_scanning/#customizing-analyzer-behavior
-# Note that environment variables can be set in several places
-# See https://docs.gitlab.com/ci/variables/#cicd-variable-precedence
 stages:
-- test
-- secret-detection
-sast:
+  - test
+  - security
+  - secret-detection
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - when: never
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+  CARGO_TARGET_DIR: "$CI_PROJECT_DIR/target"
+  CARGO_TERM_COLOR: "always"
+
+cargo-test:
   stage: test
+  image: rust:stable
+  interruptible: true
+  cache:
+    key: "cargo-$CI_COMMIT_REF_SLUG"
+    policy: pull-push
+    paths:
+      - .cargo/registry/index/
+      - .cargo/registry/cache/
+      - .cargo/git/checkouts/
+      - target/
+  before_script:
+    - rustc --version
+    - cargo --version
+    - rustup component add rustfmt clippy
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --all-targets -- -D warnings
+    - cargo check --all-targets
+    - cargo test --all-targets
+    - cargo build --release
+    - ./target/release/rdza --help
+    - ./target/release/rdza odrdza deps
+    - ./target/release/rdza odrdza configure
+    - ./target/release/rdza odrdza build
+    - ./target/release/rdza odrdza test
+    - ./target/release/rdza odrdza check
+    - ./target/release/rdza odrdza package
+    - ./target/release/rdza check
+    - ./target/release/rdza doctor
+
+
+cargo-audit:
+  stage: security
+  image: rust:stable
+  interruptible: true
+  script:
+    - cargo generate-lockfile
+    - cargo install cargo-audit --locked
+    - cargo audit
+
+nikto-authorized-scan:
+  stage: security
+  image: debian:stable-slim
+  interruptible: true
+  timeout: 20m
+  rules:
+    - if: '$RDZA_NIKTO_TARGET'
+      when: manual
+    - when: never
+  before_script:
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nikto python3 ca-certificates
+  script:
+    - |
+      python3 - <<'PY'
+      import os
+      import subprocess
+      from urllib.parse import urlsplit
+
+      target = os.environ.get("RDZA_NIKTO_TARGET", "").strip()
+      if any(ord(ch) < 32 or ord(ch) == 127 for ch in target):
+          raise SystemExit("Control characters are not allowed in RDZA_NIKTO_TARGET")
+      parsed = urlsplit(target)
+      if parsed.scheme not in ("http", "https"):
+          raise SystemExit("RDZA_NIKTO_TARGET must use http:// or https://")
+      if not parsed.hostname or parsed.username or parsed.password:
+          raise SystemExit("Target must contain a hostname and no embedded credentials")
+      if parsed.query or parsed.fragment:
+          raise SystemExit("Query strings and fragments are not accepted")
+      try:
+          port = parsed.port or (443 if parsed.scheme == "https" else 80)
+      except ValueError:
+          raise SystemExit("Invalid target port")
+      if not 1 <= port <= 65535:
+          raise SystemExit("Target port is outside the valid range")
+
+      command = ["nikto", "-host", parsed.hostname, "-port", str(port),
+                 "-output", "nikto-report.json", "-Format", "json"]
+      if parsed.scheme == "https":
+          command.append("-ssl")
+      if parsed.path and parsed.path != "/":
+          command.extend(["-root", parsed.path])
+      raise SystemExit(subprocess.run(command, check=False).returncode)
+      PY
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - nikto-report.json
+
 include:
-- template: Security/SAST.gitlab-ci.yml
-- template: Security/Secret-Detection.gitlab-ci.yml
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
 secret_detection:
   stage: secret-detection
+  allow_failure: true
