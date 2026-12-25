@@ -1,0 +1,23 @@
+[package]
+name = "rdza"
+version = "0.3.0"
+edition = "2021"
+description = "RDZA cross-platform package and application manager"
+license = "MIT"
+
+[[bin]]
+name = "rdza"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
