@@ -597,25 +597,47 @@ fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String>
     let result = install_local(&temp, visiting, index.as_ref());
     let _ = fs::remove_dir_all(&temp); result
 }
+fn resolve_app_entrypoint(package_dir: &Path, entrypoint: &str) -> Result<PathBuf, String> {
+    let relative = valid_relative_entrypoint(entrypoint)?;
+    let root = fs::canonicalize(package_dir).map_err(|e| e.to_string())?;
+    let candidate = fs::canonicalize(root.join(relative))
+        .map_err(|e| format!("application entrypoint is missing: {e}"))?;
+    if !candidate.starts_with(&root) || !candidate.is_file() {
+        return Err("application entrypoint must resolve to a file inside its package directory".into());
+    }
+    Ok(candidate)
+}
+fn valid_runtime(runtime: &str) -> bool {
+    !runtime.is_empty() && runtime.len() <= 64
+        && runtime.as_bytes()[0].is_ascii_alphanumeric()
+        && runtime.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+        && runtime != "." && runtime != ".."
+}
 fn run_app(name: &str, args: &[String]) -> Result<(), String> {
+    if !valid_name(name) { return Err("invalid application name".into()); }
     let rows = installed().map_err(|e| e.to_string())?;
-    let (_, version, kind, _) = rows.iter().rev().find(|(n,_,k,_)| n == name && k == "application")
+    let (_, version, _, _) = rows.iter().rev().find(|(n,_,k,_)| n == name && k == "application")
         .ok_or_else(|| format!("application not installed: {name}"))?;
-    let dir = package_dir(name, version);
+    let dir = package_dir(name, version)?;
     let manifest = read_manifest(&dir)?;
     let app = manifest.application.ok_or("application manifest section is required")?;
     let (program, mut command_args): (String, Vec<String>) = if manifest.package.language == "rust" {
         let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
-        let executable = dir.join("target").join("release").join(&bin);
-        if !executable.exists() { return Err(format!("built executable not found: {}", executable.display())); }
+        if !valid_name(&bin) { return Err("application.bin must be a simple executable name".into()); }
+        let executable = resolve_app_entrypoint(&dir, &format!("target/release/{bin}"))?;
         (executable.to_string_lossy().into_owned(), Vec::new())
     } else if manifest.package.language == "native" {
         let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
-        (dir.join(entry).to_string_lossy().into_owned(), Vec::new())
+        let executable = resolve_app_entrypoint(&dir, &entry)?;
+        (executable.to_string_lossy().into_owned(), Vec::new())
     } else {
         let runtime = app.runtime.ok_or("application.runtime is required")?;
+        if !valid_runtime(&runtime) {
+            return Err("application.runtime must be a command name without arguments or a path".into());
+        }
         let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
-        (runtime, vec![dir.join(entry).to_string_lossy().into_owned()])
+        let executable = resolve_app_entrypoint(&dir, &entry)?;
+        (runtime, vec![executable.to_string_lossy().into_owned()])
     };
     command_args.extend_from_slice(args);
     let status = Command::new(program).args(command_args).status().map_err(|e| e.to_string())?;
