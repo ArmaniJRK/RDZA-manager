@@ -780,9 +780,9 @@ fn repository_command(args: &[String]) -> Result<(), String> {
     if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
     if config.get("registries").is_none() {
         let mut initial = toml::map::Map::new();
-        if let Some(legacy) = config.get("registry").and_then(toml::Value::as_str) {
-            initial.insert("default".into(), toml::Value::String(legacy.to_string()));
-        }
+        let legacy = config.get("registry").and_then(toml::Value::as_str)
+            .unwrap_or("https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json");
+        initial.insert("default".into(), toml::Value::String(legacy.to_string()));
         config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(initial));
     }
     match action {
@@ -1014,6 +1014,7 @@ fn doctor() -> Result<(), String> {
     fs::write(&probe, b"rdza").map_err(|e| format!("RDZA home is not writable: {e}"))?;
     fs::remove_file(&probe).map_err(|e| e.to_string())?;
     println!("[ok] RDZA home: {}", home.display());
+    if home.join("install.lock").exists() { println!("[warn] install.lock exists; a previous interrupted transaction may need manual review"); }
     match fetch_index() {
         Ok(index) => println!("[ok] registry reachable ({} releases)", index.packages.len()),
         Err(error) => println!("[warn] registry unavailable: {error}"),
