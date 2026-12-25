@@ -200,8 +200,9 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 fn installed() -> io::Result<Vec<(String, String, String, String)>> {
-    let mut rows = Vec::new(); let base = packages_dir();
-    if !base.exists() { return Ok(rows); }
+    let mut rows = Vec::new();
+    let base = ensure_storage_dir(&packages_dir())
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
     for p in fs::read_dir(base)? {
         let p = p?; if !p.file_type()?.is_dir() { continue; }
         for v in fs::read_dir(p.path())? {
@@ -214,9 +215,18 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     rows.sort(); Ok(rows)
 }
 fn download(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = client().get(url).send().map_err(|e| format!("download {url}: {e}"))?
-        .error_for_status().map_err(|e| format!("HTTP error for {url}: {e}"))?;
-    let mut bytes = Vec::new(); response.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let parsed = valid_https_url(url)?;
+    let mut response = client().get(parsed).send()
+        .map_err(|e| format!("download failed: {e}"))?
+        .error_for_status().map_err(|e| format!("HTTP error: {e}"))?;
+    if response.content_length().is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
+        return Err("download exceeds the 128 MiB safety limit".into());
+    }
+    let mut bytes = Vec::new();
+    response.take(MAX_DOWNLOAD_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err("download exceeds the 128 MiB safety limit".into());
+    }
     Ok(bytes)
 }
 fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
@@ -225,18 +235,34 @@ fn temp_dir(label: &str) -> PathBuf {
     root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
 }
 fn validate_archive(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err("compressed archive exceeds the size limit".into());
+    }
     let decoder = GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
     let entries = archive.entries().map_err(|e| format!("invalid package archive: {e}"))?;
+    let mut count = 0usize;
+    let mut total_size = 0u64;
     for entry in entries {
         let entry = entry.map_err(|e| format!("invalid package archive entry: {e}"))?;
+        count += 1;
+        if count > MAX_ARCHIVE_ENTRIES {
+            return Err("archive contains too many entries".into());
+        }
         let path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?;
-        if path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
+        if path.as_os_str().is_empty()
+            || path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+        {
             return Err(format!("archive path escapes package directory: {}", path.display()));
         }
         let kind = entry.header().entry_type();
-        if kind.is_symlink() || kind.is_hard_link() {
-            return Err(format!("archive links are not allowed: {}", path.display()));
+        if !(kind.is_file() || kind.is_dir()) {
+            return Err(format!("unsupported special archive entry: {}", path.display()));
+        }
+        let size = entry.header().size().map_err(|e| format!("invalid archive entry size: {e}"))?;
+        total_size = total_size.checked_add(size).ok_or("archive size overflow")?;
+        if total_size > MAX_UNPACKED_BYTES {
+            return Err("archive expands beyond the 512 MiB safety limit".into());
         }
     }
     Ok(())
@@ -262,13 +288,34 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
 }
 fn fetch_index() -> Result<RegistryIndex, String> {
     let bytes = download(&registry_url())?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("invalid registry index JSON: {e}"))
+    let index: RegistryIndex = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("invalid registry index JSON: {e}"))?;
+    if index.packages.len() > 100_000 {
+        return Err("registry index contains too many packages".into());
+    }
+    Ok(index)
+}
+fn validate_registry_release(release: &RegistryPackage) -> Result<(), String> {
+    if !valid_name(&release.name) {
+        return Err("registry contains an invalid package name".into());
+    }
+    Version::parse(&release.version).map_err(|_| "registry contains an invalid package version".to_string())?;
+    valid_https_url(&release.url)?;
+    if release.sha256.len() != 64 || !release.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("registry contains an invalid SHA-256 for {} {}", release.name, release.version));
+    }
+    Ok(())
 }
 fn choose_version(index: &RegistryIndex, name: &str, requirement: &str) -> Result<RegistryPackage, String> {
     let req = VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
-    index.packages.iter().filter(|p| p.name == name)
-        .filter_map(|p| Version::parse(&p.version).ok().filter(|v| req.matches(v)).map(|v| (v,p)))
-        .max_by(|a,b| a.0.cmp(&b.0)).map(|(_,p)| p.clone())
+    let mut candidates = Vec::new();
+    for release in index.packages.iter().filter(|p| p.name == name) {
+        validate_registry_release(release)?;
+        let version = Version::parse(&release.version).map_err(|e| e.to_string())?;
+        if req.matches(&version) { candidates.push((version, release)); }
+    }
+    candidates.into_iter().max_by(|a,b| a.0.cmp(&b.0))
+        .map(|(_, release)| release.clone())
         .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
 }
 fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&RegistryIndex>) -> Result<(), String> {
