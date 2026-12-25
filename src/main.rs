@@ -640,11 +640,20 @@ fn main() {
             fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("Created {}", manifest.display());
         }
         "install" => {
-            let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
+            let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
-            let result = if Path::new(source).is_dir() {
-                let idx = fetch_index().ok(); install_local(Path::new(source), &mut visiting, idx.as_ref())
-            } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
+            let path = Path::new(source);
+            let result = if path.is_dir() {
+                let idx = fetch_index().ok();
+                install_local(path, &mut visiting, idx.as_ref())
+            } else if path.is_file() {
+                let filename = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+                if filename.ends_with(".deb") {
+                    install_deb_file(path, &mut visiting)
+                } else {
+                    install_archive_file(path, &mut visiting)
+                }
+            } else if source.starts_with("https://") {
                 install_git(source, &mut visiting)
             } else {
                 let (name, req) = source.split_once('@').unwrap_or((source, "*"));
