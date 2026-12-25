@@ -325,8 +325,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 }
 fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     let mut rows = Vec::new();
-    let base =
-        ensure_storage_dir(&packages_dir()).map_err(io::Error::other)?;
+    let base = ensure_storage_dir(&packages_dir()).map_err(io::Error::other)?;
     for p in fs::read_dir(base)? {
         let p = p?;
         if !p.file_type()?.is_dir() {
@@ -1290,7 +1289,9 @@ mod tests {
             let mut header = tar::Header::new_gnu();
             header.set_size(4);
             header.set_mode(0o644);
-            builder.append_data(&mut header, "inside.txt", &b"evil"[..]).unwrap();
+            builder
+                .append_data(&mut header, "inside.txt", &b"evil"[..])
+                .unwrap();
             builder.finish().unwrap();
         }
         let malicious_path = b"../outside.txt";
