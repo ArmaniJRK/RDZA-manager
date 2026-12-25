@@ -16,6 +16,9 @@ struct Dependencies {
     tools: Vec<String>,
     #[serde(default)]
     libraries: Vec<String>,
+    /// Native package-manager steps such as cargo fetch, npm ci or pip install.
+    #[serde(default)]
+    steps: Vec<Step>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,7 +36,7 @@ struct Plan {
     steps: Vec<Step>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Step {
     program: String,
     #[serde(default)]
@@ -94,9 +97,9 @@ fn step_cwd(root: &Path, step: &Step) -> Result<PathBuf, String> {
     Ok(path_real)
 }
 
-fn check_dependencies(root: &Path, dependencies: &Dependencies, plan: &Plan) -> Result<(), String> {
+fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan]) -> Result<(), String> {
     let mut tools: BTreeSet<String> = dependencies.tools.iter().cloned().collect();
-    for step in &plan.steps {
+    for step in dependencies.steps.iter().chain(plans.iter().flat_map(|p| p.steps.iter())) {
         if step.program.trim().is_empty() {
             return Err("OdRdza step has an empty program".into());
         }
@@ -149,7 +152,11 @@ fn execute_plan(root: &Path, plan: &Plan, extra: &[String], label: &str) -> Resu
 
 pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
     let descriptor = read_descriptor(root)?;
-    check_dependencies(root, &descriptor.dependencies, &descriptor.build)?;
+    check_dependencies(root, &descriptor.dependencies, &[&descriptor.build])?;
+    if !descriptor.dependencies.steps.is_empty() {
+        let prepare = Plan { steps: descriptor.dependencies.steps.clone() };
+        execute_plan(root, &prepare, &[], "dependency preparation")?;
+    }
     execute_plan(root, &descriptor.build, extra, "build")
 }
 
@@ -159,7 +166,7 @@ pub fn clean(root: &Path) -> Result<(), String> {
         eprintln!("[OdRdza] no clean steps configured");
         return Ok(());
     };
-    check_dependencies(root, &descriptor.dependencies, plan)?;
+    check_dependencies(root, &descriptor.dependencies, &[plan])?;
     execute_plan(root, plan, &[], "clean")
 }
 
@@ -174,6 +181,7 @@ mod tests {
 [dependencies]
 tools = ["cargo"]
 libraries = ["zlib"]
+steps = [{ program = "cargo", args = ["fetch"] }]
 
 [build]
 steps = [{ program = "cargo", args = ["build", "--release"] }]
@@ -184,6 +192,7 @@ steps = [{ program = "cargo", args = ["clean"] }]
         let descriptor = read_descriptor(dir.path()).unwrap();
         assert_eq!(descriptor.dependencies.tools, vec!["cargo"]);
         assert_eq!(descriptor.dependencies.libraries, vec!["zlib"]);
+        assert_eq!(descriptor.dependencies.steps[0].args, vec!["fetch"]);
         assert_eq!(descriptor.build.steps[0].program, "cargo");
         assert_eq!(descriptor.clean.unwrap().steps[0].args, vec!["clean"]);
     }
