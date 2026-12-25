@@ -6,7 +6,6 @@ use crossterm::{
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::{
-    collections::BTreeSet,
     io::{self, Write},
     time::Duration,
 };
@@ -47,8 +46,8 @@ fn draw(
     searching: bool,
     installed_only: bool,
     status: &str,
-) -> Result<(), String> {
-    let (width, height) = terminal::size().map_err(|e| e.to_string())?;
+) -> io::Result<()> {
+    let (width, height) = terminal::size()?;
     let visible = filtered(items, query, installed_only);
     let mut out = io::stdout();
     queue!(out, MoveTo(0, 0), Clear(ClearType::All),
@@ -106,7 +105,7 @@ pub fn run() -> Result<(), String> {
         let visible = filtered(&items, &query, installed_only);
         if visible.is_empty() { selected = 0; }
         else { selected = selected.min(visible.len() - 1); }
-        draw(&items, selected, &query, searching, installed_only, &status)?;
+        draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
 
         if !event::poll(Duration::from_millis(250)).map_err(|e| e.to_string())? { continue; }
         let Event::Key(key) = event::read().map_err(|e| e.to_string())? else { continue; };
@@ -148,7 +147,7 @@ pub fn run() -> Result<(), String> {
                         let name = item.name.clone();
                         let version = item.version.clone();
                         status = format!("Installing {name} {version}...");
-                        draw(&items, selected, &query, searching, installed_only, &status)?;
+                        draw(&items, selected, &query, searching, installed_only, &status).map_err(|e| e.to_string())?;
                         match crate::tui_install(&name, &format!("={version}")) {
                             Ok(()) => { status = format!("Installed {name} {version}"); items = crate::tui_packages()?; }
                             Err(e) => status = format!("Install failed: {e}"),

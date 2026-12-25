@@ -11,6 +11,12 @@ cargo test
 cargo build --release
 ```
 
+## Interfejs interaktywny
+
+Uruchom `rdza tui` (alias `rdza ui`), aby otworzyć terminalowy menedżer pakietów w stylu aptitude. Obsługuje przeglądanie rejestru i pakietów lokalnych, filtrowanie, odświeżanie, instalowanie oraz usuwanie z potwierdzeniem.
+
+Skróty: `↑/↓` lub `j/k` — wybór, `/` — wyszukiwanie, `Tab` — wszystkie/zainstalowane, `i` — instalacja, `d` — usuwanie, `R` — odświeżenie, `q` — wyjście.
+
 ## Polecenia menedżera pakietów RDZA
 
 ```sh

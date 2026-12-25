@@ -11,6 +11,12 @@ cargo test
 cargo build --release
 ```
 
+## Interactive terminal interface
+
+Run `rdza tui` (alias `rdza ui`) to open the aptitude-style terminal package manager. It browses registry and locally installed packages, filters results, refreshes the index, installs packages and removes them after confirmation.
+
+Keys: `↑/↓` or `j/k` — select, `/` — search, `Tab` — all/installed, `i` — install, `d` — remove, `R` — refresh, `q` — quit.
+
 ## RDZA package-manager commands
 
 ```sh
