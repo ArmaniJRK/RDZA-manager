@@ -734,10 +734,10 @@ fn key_command(args: &[String]) -> Result<(), String> {
     if config.get("trusted_keys").is_none() {
         config.as_table_mut().unwrap().insert("trusted_keys".into(), toml::Value::Table(Default::default()));
     }
-    let keys = config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
-        .ok_or("[trusted_keys] must be a TOML table")?;
     match action {
         "list" | "ls" => {
+            let keys = config.get("trusted_keys").and_then(toml::Value::as_table)
+                .ok_or("[trusted_keys] must be a TOML table")?;
             for id in keys.keys() { println!("{id}"); }
             Ok(())
         }
@@ -747,7 +747,9 @@ fn key_command(args: &[String]) -> Result<(), String> {
             if !valid_name(id) { return Err("invalid key id".into()); }
             let bytes = BASE64.decode(encoded).map_err(|e| format!("invalid base64 public key: {e}"))?;
             if bytes.len() != 32 { return Err("Ed25519 public key must decode to exactly 32 bytes".into()); }
-            keys.insert(id.clone(), toml::Value::String(encoded.clone()));
+            config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
+                .ok_or("[trusted_keys] must be a TOML table")?
+                .insert(id.clone(), toml::Value::String(encoded.clone()));
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -756,7 +758,9 @@ fn key_command(args: &[String]) -> Result<(), String> {
         }
         "remove" | "rm" => {
             let id = args.get(1).ok_or("usage: rdza key remove <KEY_ID>")?;
-            if keys.remove(id).is_none() { return Err(format!("trusted key not found: {id}")); }
+            let removed = config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
+                .ok_or("[trusted_keys] must be a TOML table")?.remove(id);
+            if removed.is_none() { return Err(format!("trusted key not found: {id}")); }
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -781,14 +785,14 @@ fn repository_command(args: &[String]) -> Result<(), String> {
         }
         config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(initial));
     }
-    let registries = config.get_mut("registries").and_then(toml::Value::as_table_mut)
-        .ok_or("[registries] must be a TOML table")?;
     match action {
         "list" | "ls" => {
+            let registries = config.get("registries").and_then(toml::Value::as_table)
+                .ok_or("[registries] must be a TOML table")?;
             if registries.is_empty() {
                 for (name,url) in registry_urls() { println!("{name}: {url}"); }
             } else {
-                for (name,value) in registries.iter() {
+                for (name,value) in registries {
                     if let Some(url) = value.as_str() { println!("{name}: {url}"); }
                 }
             }
@@ -799,7 +803,9 @@ fn repository_command(args: &[String]) -> Result<(), String> {
             let url = args.get(2).ok_or("usage: rdza repo add <NAME> <HTTPS_INDEX_URL>")?;
             if !valid_name(name) { return Err("invalid repository name".into()); }
             if !url.starts_with("https://") { return Err("repository index URL must use HTTPS".into()); }
-            registries.insert(name.clone(), toml::Value::String(url.clone()));
+            config.get_mut("registries").and_then(toml::Value::as_table_mut)
+                .ok_or("[registries] must be a TOML table")?
+                .insert(name.clone(), toml::Value::String(url.clone()));
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -808,7 +814,9 @@ fn repository_command(args: &[String]) -> Result<(), String> {
         }
         "remove" | "rm" => {
             let name = args.get(1).ok_or("usage: rdza repo remove <NAME>")?;
-            if registries.remove(name).is_none() { return Err(format!("repository not found: {name}")); }
+            let removed = config.get_mut("registries").and_then(toml::Value::as_table_mut)
+                .ok_or("[registries] must be a TOML table")?.remove(name);
+            if removed.is_none() { return Err(format!("repository not found: {name}")); }
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
