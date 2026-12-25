@@ -326,7 +326,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     let mut rows = Vec::new();
     let base =
-        ensure_storage_dir(&packages_dir()).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        ensure_storage_dir(&packages_dir()).map_err(io::Error::other)?;
     for p in fs::read_dir(base)? {
         let p = p?;
         if !p.file_type()?.is_dir() {
@@ -545,7 +545,7 @@ fn read_local_file_limited(path: &Path) -> Result<Vec<u8>, String> {
     let file = fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     read_bounded(file, MAX_DOWNLOAD_BYTES)
 }
-fn parse_ar_members<'a>(bytes: &'a [u8]) -> Result<BTreeMap<String, &'a [u8]>, String> {
+fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
     if !bytes.starts_with(b"!<arch>\n") {
         return Err("invalid Debian package: missing ar archive signature".into());
     }
@@ -1280,16 +1280,30 @@ mod tests {
     #[test]
     fn archive_validation_rejects_parent_directory_traversal() {
         use flate2::{write::GzEncoder, Compression};
-        let encoder = GzEncoder::new(Vec::new(), Compression::default());
-        let mut builder = tar::Builder::new(encoder);
-        let mut header = tar::Header::new_gnu();
-        header.set_size(4);
-        header.set_mode(0o644);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, "../outside.txt", &b"evil"[..])
-            .unwrap();
-        let encoder = builder.into_inner().unwrap();
+        use std::io::Write;
+
+        // Build a valid archive first, then replace the name field and checksum
+        // to model an untrusted TAR produced outside the tar crate.
+        let mut raw_tar = Vec::new();
+        {
+            let mut builder = tar::Builder::new(&mut raw_tar);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(4);
+            header.set_mode(0o644);
+            builder.append_data(&mut header, "inside.txt", &b"evil"[..]).unwrap();
+            builder.finish().unwrap();
+        }
+        let malicious_path = b"../outside.txt";
+        raw_tar[..100].fill(0);
+        raw_tar[..malicious_path.len()].copy_from_slice(malicious_path);
+        raw_tar[148..156].fill(b' ');
+        let checksum: u64 = raw_tar[..512].iter().map(|byte| u64::from(*byte)).sum();
+        let checksum_field = format!("{checksum:06o}\0 ");
+        assert_eq!(checksum_field.len(), 8);
+        raw_tar[148..156].copy_from_slice(checksum_field.as_bytes());
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&raw_tar).unwrap();
         let bytes = encoder.finish().unwrap();
         assert!(validate_archive(&bytes)
             .unwrap_err()
