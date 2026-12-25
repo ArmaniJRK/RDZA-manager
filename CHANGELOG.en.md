@@ -5,15 +5,14 @@ All notable changes to RDZA are documented in this file.
 ## [Unreleased]
 
 ### Added
-- Integrated `rdza build` and `rdza clean` commands with Cargo, CMake, Make, npm, Python, Gradle and Kotlin CLI backends.
-- Imported the Kotlin/JVM and Node.js communicator ports as separate packages under `packages/`, including upstream tests.
-- Vendored portable IR v1 and the working Python-to-JavaScript translator path with tests.
-- Extended `rdza doctor` to detect npm and kotlinc.
-- Added documentation for build backends, language packages and translation limitations.
+- `rdza doctor` diagnostics for the toolchain and system dependencies.
+- Support for local TAR, TAR.GZ, TAR.XZ, TAR.ZST archives and DEB payloads as private RDZA packages.
 
-### Security / CI
-- Build cleanup refuses symlinked targets and paths outside the project root.
+### Security
+- Archive path validation and rejection of links and special entries.
+- Download, extraction and input-file size limits.
+- DEB payload extraction without maintainer-script execution or writes to system directories.
 
-### Limitations
-- Language ports are standalone application packages, not dependencies of the RDZA manager core.
-- No Kotlin/Node/Rust/C translation directions are claimed complete beyond the implemented Python-to-JavaScript path.
+### CI
+- Locked dependencies through `Cargo.lock` and Cargo commands using `--locked`.
+- Termux smoke test and native liblzma prerequisites in CI.
