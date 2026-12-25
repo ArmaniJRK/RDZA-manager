@@ -428,17 +428,23 @@ where F: FnOnce() -> Result<(), String> {
     Ok(())
 }
 
-fn install_registry_transaction(release: &RegistryPackage, index: &RegistryIndex) -> Result<(), String> {
+fn install_registry_transaction_with_output(release: &RegistryPackage, index: &RegistryIndex, show_plan: bool) -> Result<(), String> {
     let mut visiting = BTreeSet::new();
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
     preflight_release(release, index, &mut visiting, &mut checked, &mut plan)?;
-    println!("Install plan (dependencies first):");
-    for item in &plan { println!("  + {item}"); }
+    if show_plan {
+        println!("Install plan (dependencies first):");
+        for item in &plan { println!("  + {item}"); }
+    }
     install_transaction(|| {
         let mut visiting = BTreeSet::new();
         install_registry_release(release, &mut visiting, index)
     })
+}
+
+fn install_registry_transaction(release: &RegistryPackage, index: &RegistryIndex) -> Result<(), String> {
+    install_registry_transaction_with_output(release, index, true)
 }
 
 fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&RegistryIndex>) -> Result<(), String> {
