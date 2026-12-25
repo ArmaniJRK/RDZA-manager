@@ -60,6 +60,10 @@ Each tool used by a step is checked before the action starts. Native library fla
 
 OdRdza checks prerequisites but does not silently install host packages. Install operating-system libraries with the platform package manager. Language dependencies are delegated to Cargo, npm, pip, Gradle or another tool via [dependencies].steps.
 
+## Trust boundary
+
+`OdRdza.rdza` is an executable build recipe: its configured programs and arguments run with the current user's permissions. Only run descriptors from sources you trust. The backend invokes programs directly (without a shell), but this is not a sandbox and does not make an untrusted build recipe safe. Keep secrets out of the build environment and use an isolated, unprivileged build account/container for untrusted projects.
+
 ## Step format and safety
 
 Each step contains a program, an argument array, and optional cwd and env values:
