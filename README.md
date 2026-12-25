@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz uruchamianie aplikacji Rust, Python, Node.js, Kotlin, C i natywnych binariów przez zadeklarowane runtime’y. Nie jest chatbotem ani komunikatorem.
+RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz uruchamianie aplikacji Rust, Python, Node.js, Kotlin, C i natywnych binariów przez zadeklarowane runtime’y.
 
 ## Budowanie i testy
 
