@@ -97,7 +97,7 @@ Aplikacje inne niż Rust muszą jawnie deklarować runtime i entrypoint. Pakiety
 
 ## Rejestr zdalny
 
-Domyślny indeks: `registry/index.json`. Można go nadpisać przez zmienną `COLA_REGISTRY` albo `~/.rdza/config.toml`.
+Domyślny indeks: `registry/index.json`. Można go nadpisać przez zmienną `RDZA_REGISTRY` albo `~/.rdza/config.toml`.
 
 Każde wydanie w indeksie zawiera nazwę, wersję semver, URL archiwum i SHA-256. Suma jest sprawdzana przed ekstrakcją. Archiwa zawierają `rdza.toml`; zależności są rozwiązywane rekurencyjnie, a cykle wykrywane.
 
@@ -115,7 +115,7 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 
 ## Backend budowania OdRdza
 
-OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.cola opisuje wymagane narzędzia, biblioteki systemowe oraz sekwencje poleceń build/clean. Backend można wybrać automatycznie przez obecność pliku albo jawnie: `cola build --system odrdza`.
+OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.rdza opisuje wymagane narzędzia, biblioteki systemowe oraz sekwencje poleceń build/clean. Backend można wybrać automatycznie przez obecność pliku albo jawnie: `cola build --system odrdza`.
 
 Przykład: sekcje `[dependencies]`, `[build]` i `[clean]` w pliku OdRdza.rdza. Narzędzia są sprawdzane w PATH; biblioteki natywne są sprawdzane przez pkg-config. Sekcja dependencies.steps uruchamia pobieranie zależności przez natywne menedżery, np. cargo fetch, npm ci lub pip. OdRdza uruchamia programy bez powłoki, z osobnymi argumentami. Nie instaluje systemowych pakietów automatycznie — należy je zainstalować menedżerem pakietów danej platformy.
 
