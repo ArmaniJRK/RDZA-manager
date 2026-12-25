@@ -1022,8 +1022,42 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
+fn command_available(name: &str) -> bool {
+    Command::new("sh")
+        .args(["-c", "command -v \"$1\" >/dev/null 2>&1", "rdza-doctor", name])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+fn runtime_doctor() -> Result<(), String> {
+    println!("RDZA Runtime Doctor");
+    println!("Platform: {} / {}", env::consts::OS, env::consts::ARCH);
+    println!("Target: {}", host_target());
+    let mut missing = Vec::new();
+    for tool in ["rustc", "cargo", "clang", "pkg-config", "git"] {
+        if command_available(tool) { println!("[OK] {tool}"); }
+        else { println!("[MISSING] {tool}"); missing.push(tool); }
+    }
+    if command_available("pkg-config") {
+        let lzma = Command::new("pkg-config").args(["--exists", "liblzma"]).status()
+            .map(|status| status.success()).unwrap_or(false);
+        if lzma { println!("[OK] liblzma development files"); }
+        else { println!("[MISSING] liblzma development files (needed by xz2)"); missing.push("liblzma"); }
+    }
+    println!("Optional application runtimes:");
+    for tool in ["python3", "node", "java", "cmake", "make"] {
+        println!("[{}] {tool}", if command_available(tool) { "OK" } else { "OPTIONAL / NOT FOUND" });
+    }
+    if env::consts::OS == "android" {
+        println!("Termux hint: pkg install rust clang pkg-config liblzma git");
+    } else if env::consts::OS == "linux" {
+        println!("Debian/Ubuntu hint: sudo apt-get install build-essential pkg-config liblzma-dev git");
+    }
+    if missing.is_empty() { println!("RDZA build prerequisites look complete."); Ok(()) }
+    else { Err(format!("missing required build prerequisites: {}", missing.join(", "))) }
+}
 fn usage() {
-    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
+    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza doctor\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
 }
 fn main() {
     let mut args = env::args().skip(1);
@@ -1150,7 +1184,7 @@ fn main() {
                 );
             }
         }
-        "registry" => println!("Registry: {}", registry_url()),
+        "registry" => println!("Registry: {}", registry_url()),\n        "doctor" => runtime_doctor().unwrap_or_else(|e| fail(e)),
         "run" => {
             let name = rest
                 .first()
