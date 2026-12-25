@@ -1432,3 +1432,4 @@ mod tests {
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }
+// CI parser repair: keep this source file on the OdRdza integration branch.
