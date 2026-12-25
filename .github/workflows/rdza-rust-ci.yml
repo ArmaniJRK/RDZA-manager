@@ -60,6 +60,7 @@ jobs:
       - name: Rust dependency vulnerability audit
         run: |
           cargo generate-lockfile
+          cargo tree --invert curve25519-dalek@4.1.3 || cargo tree --invert curve25519-dalek
           cargo install cargo-audit --locked
           cargo audit
       - name: Static analysis
