@@ -102,18 +102,23 @@ jobs:
   nikto-http-scan:
     name: Nikto scan (authorized staging target only)
     needs: [rust-and-odrdza, chimera-linux]
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.nikto_target != '') || (github.event_name == 'push' && secrets.NIKTO_TARGET != '') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      COLA_NIKTO_TARGET: ${{ inputs.nikto_target || secrets.NIKTO_TARGET }}
     steps:
+      - name: Skip Nikto when no authorized target is configured
+        if: ${{ env.COLA_NIKTO_TARGET == '' }}
+        run: echo 'Nikto skipped: set repository secret NIKTO_TARGET or provide workflow_dispatch input nikto_target.'
       - name: Install Nikto
+        if: ${{ env.COLA_NIKTO_TARGET != '' }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes nikto
       - name: Validate target
+        if: ${{ env.COLA_NIKTO_TARGET != '' }}
         id: target
-        env:
-          COLA_NIKTO_TARGET: ${{ inputs.nikto_target || secrets.NIKTO_TARGET }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
@@ -141,6 +146,7 @@ jobs:
           print(f"root={parsed.path or '/'}")
           PY
       - name: Run Nikto against authorized target
+        if: ${{ env.COLA_NIKTO_TARGET != '' }}
         env:
           NIKTO_HOST: ${{ steps.target.outputs.host }}
           NIKTO_PORT: ${{ steps.target.outputs.port }}
@@ -152,7 +158,7 @@ jobs:
           if [ "$NIKTO_ROOT" != "/" ]; then args+=(-root "$NIKTO_ROOT"); fi
           nikto "${args[@]}"
       - name: Store report
-        if: always()
+        if: ${{ always() && env.COLA_NIKTO_TARGET != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: nikto-report
