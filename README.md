@@ -174,3 +174,7 @@ cola odcola rebuild
 ```
 
 Szczegóły: docs/odrdza.md.
+
+## Translator między językami
+
+COLA zawiera dwukierunkowy translator C, Node.js, Python, Rust i Kotlin, oparty na wspólnej reprezentacji pośredniej. Obsługuje przenośny podzbiór instrukcji (proste deklaracje/przypisania, wypisywanie, return i komentarze), a nie dowolny kod całych języków. Nieobsługiwane konstrukcje są jawnie odrzucane. Użycie: `cola translate --from python --to rust app.py --output app.rs`. Szczegóły: `docs/cola-translate.md`.
