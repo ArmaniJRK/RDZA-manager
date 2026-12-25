@@ -223,9 +223,12 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
 }
 fn download(url: &str) -> Result<Vec<u8>, String> {
     let parsed = valid_https_url(url)?;
-    let mut response = client().get(parsed).send()
-        .map_err(|e| format!("download failed: {e}"))?
-        .error_for_status().map_err(|e| format!("HTTP error: {e}"))?;
+    let response = client().get(parsed).send()
+        .map_err(|e| format!("download failed: {e}"))?;
+    if response.status().is_redirection() {
+        return Err("HTTP redirects are disabled for package downloads".into());
+    }
+    let mut response = response.error_for_status().map_err(|e| format!("HTTP error: {e}"))?;
     if response.content_length().is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
         return Err("download exceeds the 128 MiB safety limit".into());
     }
@@ -336,7 +339,7 @@ fn read_local_file_limited(path: &Path) -> Result<Vec<u8>, String> {
     let file = fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     read_bounded(file, MAX_DOWNLOAD_BYTES)
 }
-fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
+fn parse_ar_members<'a>(bytes: &'a [u8]) -> Result<BTreeMap<String, &'a [u8]>, String> {
     if !bytes.starts_with(b"!<arch>\n") {
         return Err("invalid Debian package: missing ar archive signature".into());
     }
@@ -368,7 +371,7 @@ fn parse_ar_members(bytes: &[u8]) -> Result<BTreeMap<String, &[u8]>, String> {
     }
     Ok(members)
 }
-fn deb_member<'a>(members: &'a BTreeMap<String, &'a [u8]>, prefix: &str) -> Result<(&'a str, &'a [u8]), String> {
+fn deb_member<'m, 'b>(members: &'m BTreeMap<String, &'b [u8]>, prefix: &str) -> Result<(&'m str, &'b [u8]), String> {
     let mut matches = members.iter().filter(|(name, _)| name.starts_with(prefix));
     let found = matches.next().ok_or_else(|| format!("Debian package is missing {prefix}"))?;
     if matches.next().is_some() { return Err(format!("Debian package contains multiple {prefix} members")); }
