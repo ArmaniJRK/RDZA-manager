@@ -270,9 +270,17 @@ struct CopyBudget {
     entries: usize,
     bytes: u64,
 }
-fn copy_tree_inner(from: &Path, to: &Path, budget: &mut CopyBudget, depth: usize) -> io::Result<()> {
+fn copy_tree_inner(
+    from: &Path,
+    to: &Path,
+    budget: &mut CopyBudget,
+    depth: usize,
+) -> io::Result<()> {
     if depth > 128 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "package directory nesting exceeds 128 levels"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "package directory nesting exceeds 128 levels",
+        ));
     }
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
@@ -289,16 +297,23 @@ fn copy_tree_inner(from: &Path, to: &Path, budget: &mut CopyBudget, depth: usize
         }
         budget.entries += 1;
         if budget.entries > MAX_ARCHIVE_ENTRIES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "package contains too many filesystem entries"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "package contains too many filesystem entries",
+            ));
         }
         if ty.is_dir() {
             copy_tree_inner(&path, &dest, budget, depth + 1)?;
         } else if ty.is_file() {
             let size = entry.metadata()?.len();
-            budget.bytes = budget.bytes.checked_add(size)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "package size overflow"))?;
+            budget.bytes = budget.bytes.checked_add(size).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "package size overflow")
+            })?;
             if budget.bytes > MAX_UNPACKED_BYTES {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "package exceeds the 512 MiB installation limit"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "package exceeds the 512 MiB installation limit",
+                ));
             }
             fs::copy(&path, &dest)?;
         }
