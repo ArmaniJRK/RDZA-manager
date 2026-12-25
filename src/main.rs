@@ -1328,11 +1328,10 @@ fn main() {
             let rows = installed().unwrap_or_else(|e| fail(e));
             let wanted: BTreeSet<String> = if let Some(name) = rest.first() { [name.clone()].into_iter().collect() } else { rows.iter().map(|r| r.0.clone()).collect() };
             for name in wanted {
-                let current = rows.iter().filter(|r| r.0 == name).map(|r| Version::parse(&r.1).ok()).flatten().max();
+                let current = rows.iter().filter(|r| r.0 == name).filter_map(|r| Version::parse(&r.1).ok()).max();
                 let release = choose_version(&idx, &name, "*").unwrap_or_else(|e| fail(e));
                 let latest = Version::parse(&release.version).unwrap_or_else(|e| fail(e));
                 if current.as_ref().map(|v| v >= &latest).unwrap_or(false) { println!("{name} is up to date"); continue; }
-                let mut visiting = BTreeSet::new();
                 install_registry_transaction(&release, &idx).unwrap_or_else(|e| fail(e));
             }
         }
