@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add optional Ed25519 registry-index signatures, trusted-key management, multiple HTTPS registries, and exact-version lockfile synchronization.
+
 - Add named HTTPS repositories, reusable package profiles, transaction history, install locking, dependency lockfile generation, and pre-install dependency planning.
 
 - Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.

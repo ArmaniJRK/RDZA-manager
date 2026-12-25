@@ -29,9 +29,11 @@ rdza list                      # alias: ls
 rdza refresh                   # fetch current registry metadata
 rdza plan <PACKAGE[@VERSION]>  # preflight dependencies and host requirements
 rdza repo list|add|remove       # manage multiple registries
+rdza key list|add|remove        # trusted signing keys
 rdza profile list|show|install <FILE>
 rdza doctor                     # environment diagnostics
 rdza lock                       # write resolved dependency graph to rdza.lock
+rdza sync                       # install exact versions from rdza.lock
 rdza history                    # transaction history
 rdza download <PACKAGE[@VERSION]>
 rdza outdated
@@ -116,11 +118,27 @@ OdRdza is a build backend, like CMake or Make. The OdRdza.rdza file declares req
 
 The backend checks tools on PATH and native libraries through pkg-config. dependencies.steps can invoke native package managers such as cargo fetch, npm ci or pip before the build. Commands are started directly, without a shell, and arguments are passed separately. OdRdza does not install host system packages automatically; install those with the package manager for your platform.
 
+## Repository signatures
+
+RDZA supports Ed25519-signed indexes. Add a trusted public key (32 bytes, Base64-encoded):
+
+```sh
+rdza key add rdza-main <BASE64_PUBLIC_KEY>
+```
+
+Set this in `~/.rdza/config.toml`:
+
+```toml
+require_signatures = true
+```
+
+A signed index contains a `signature` object with `key_id` and `signature`. The signature is calculated over the canonical JSON byte representation of the `packages` array produced by `serde_json::to_vec(packages)`. Without signature enforcement, unsigned indexes are accepted with a warning; enable `require_signatures` for production use.
+
 ## Security and limitations
 
 RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.
 
-Publisher signatures, a complete lockfile, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
+Publisher signatures, a full lockfile-backed `rdza sync` workflow, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
 
 ## Build backends
 

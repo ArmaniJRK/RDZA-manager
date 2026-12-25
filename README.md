@@ -29,9 +29,11 @@ rdza list                      # alias: ls
 rdza refresh                   # pobierz aktualne metadane rejestru
 rdza plan <PAKIET[@WERSJA]>     # sprawdź zależności i wymagania przed instalacją
 rdza repo list|add|remove       # zarządzanie wieloma rejestrami
+rdza key list|add|remove        # klucze zaufanych podpisów
 rdza profile list|show|install <FILE>
 rdza doctor                     # diagnostyka środowiska
 rdza lock                       # zapisz graf zależności do rdza.lock
+rdza sync                       # instaluj dokładne wersje z rdza.lock
 rdza history                    # historia transakcji
 rdza download <PAKIET[@WERSJA]>
 rdza outdated
@@ -116,11 +118,27 @@ OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.rdza opis
 
 Przykład: sekcje `[dependencies]`, `[build]` i `[clean]` w pliku OdRdza.rdza. Narzędzia są sprawdzane w PATH; biblioteki natywne są sprawdzane przez pkg-config. Sekcja dependencies.steps uruchamia pobieranie zależności przez natywne menedżery, np. cargo fetch, npm ci lub pip. OdRdza uruchamia programy bez powłoki, z osobnymi argumentami. Nie instaluje systemowych pakietów automatycznie — należy je zainstalować menedżerem pakietów danej platformy.
 
+## Podpisy rejestrów
+
+RDZA obsługuje podpisy indeksu Ed25519. Dodaj zaufany klucz publiczny (32 bajty zakodowane Base64):
+
+```sh
+rdza key add rdza-main <BASE64_PUBLIC_KEY>
+```
+
+W `~/.rdza/config.toml` ustaw:
+
+```toml
+require_signatures = true
+```
+
+Indeks podpisany zawiera pole `signature` z `key_id` i `signature`. Podpis jest liczony z kanonicznego JSON tablicy `packages` wygenerowanego przez `serde_json::to_vec(packages)`. Bez wymuszenia podpisów indeksy bez podpisu są akceptowane z ostrzeżeniem; dla produkcyjnego użycia włącz `require_signatures`.
+
 ## Bezpieczeństwo i ograniczenia
 
 RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
 
-Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
+Na tym etapie nie ma jeszcze podpisów wydawcy, pełnego lockfile z obsługą `rdza sync`, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
 
 ## Backendy budowania
 
