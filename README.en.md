@@ -6,6 +6,31 @@ RDZA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles lo
 
 ## Build and test
 
+## Build prerequisites
+
+Building RDZA requires stable Rust, Cargo, a C/C++ compiler, `pkg-config` and the liblzma development library (for `xz2`). The zstd library is built by its Rust dependency.
+
+Example for Termux:
+
+```sh
+pkg update
+pkg install rust clang pkg-config liblzma git
+cargo build --release
+cargo test --all-targets
+```
+
+On Ubuntu/Debian:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config liblzma-dev
+cargo build --release
+cargo test --all-targets
+```
+
+RDZA can launch scripts through the runtime declared in their manifest. That interpreter must be installed separately (for example `python3`, `node` or a JVM). Complete source-build backends for Python, Node.js, Kotlin and C are not implemented yet. For C, provide a prebuilt executable as a `native` package or build the artifact separately.
+
+
 ```sh
 cargo test
 cargo build --release
