@@ -304,7 +304,7 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
 
 fn refresh_registry() -> Result<(), String> {
     let index = fetch_index()?;
-    println!("Registry metadata is reachable; {} package release(s) indexed.", index.packages.len());
+    println!("{}", i18n::tr("registry_refreshed", &index.packages.len().to_string()));
     Ok(())
 }
 

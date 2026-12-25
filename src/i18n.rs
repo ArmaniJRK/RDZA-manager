@@ -18,6 +18,8 @@ pub fn tr(key: &str, value: &str) -> String {
         ("en", "already_installed") => "Already installed: {}",
         ("pl", "registry") => "Rejestr pakietów: {}",
         ("en", "registry") => "Package registry: {}",
+        ("pl", "registry_refreshed") => "Odświeżono indeks; liczba wydań pakietów: {}",
+        ("en", "registry_refreshed") => "Registry metadata refreshed; package releases indexed: {}",
         (_, _) => "{}",
     };
     template.replace("{}", value)
