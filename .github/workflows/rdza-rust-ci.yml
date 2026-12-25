@@ -72,6 +72,7 @@ jobs:
         run: |
           ./target/release/cola --help
           ./target/release/cola odrdza --help
+          ./target/release/cola audit --json
 
   chimera-linux:
     name: Chimera Linux compatibility
@@ -93,10 +94,10 @@ jobs:
             apk update
             apk add rust cargo rustfmt clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
             cargo fmt --all
-            cargo fmt --all
             cargo fmt --all -- --check
             cargo test --all-targets
             cargo build --release
+            ./target/release/cola audit --json
           '
 
   maltego-integration:
