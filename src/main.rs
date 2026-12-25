@@ -802,6 +802,50 @@ mod tests {
         assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
     }
     #[test]
+    fn ar_parser_reads_debian_members_and_padding() {
+        fn append_member(archive: &mut Vec<u8>, name: &str, data: &[u8]) {
+            let mut header = [b' '; 60];
+            let filename = format!("{name}/");
+            header[..filename.len()].copy_from_slice(filename.as_bytes());
+            header[16..17].copy_from_slice(b"0");
+            header[28..29].copy_from_slice(b"0");
+            header[34..35].copy_from_slice(b"0");
+            header[40..46].copy_from_slice(b"100644");
+            let size = format!("{:>10}", data.len());
+            header[48..58].copy_from_slice(size.as_bytes());
+            header[58..60].copy_from_slice(b"`\n");
+            archive.extend_from_slice(&header);
+            archive.extend_from_slice(data);
+            if data.len() % 2 == 1 { archive.push(b'\n'); }
+        }
+        let mut archive = b"!<arch>\n".to_vec();
+        append_member(&mut archive, "debian-binary", b"2.0\n");
+        append_member(&mut archive, "control.tar.gz", b"abc");
+        let members = parse_ar_members(&archive).unwrap();
+        assert_eq!(members.get("debian-binary").unwrap().to_vec(), b"2.0\n");
+        assert_eq!(members.get("control.tar.gz").unwrap().to_vec(), b"abc");
+    }
+    #[test]
+    fn debian_version_is_converted_to_valid_semver() {
+        let version = Version::parse(&debian_semver_version("1:2.4.6-2ubuntu1")).unwrap();
+        assert_eq!((version.major, version.minor, version.patch), (2, 4, 6));
+    }
+    #[test]
+    fn archive_suffixes_select_supported_compressors() {
+        assert!(matches!(compression_from_suffix("app.tar"), Ok(ArchiveCompression::Tar)));
+        assert!(matches!(compression_from_suffix("app.tar.gz"), Ok(ArchiveCompression::Gzip)));
+        assert!(matches!(compression_from_suffix("app.tar.xz"), Ok(ArchiveCompression::Xz)));
+        assert!(matches!(compression_from_suffix("app.tar.zst"), Ok(ArchiveCompression::Zstd)));
+        assert!(compression_from_suffix("app.zip").is_err());
+    }
+    #[test]
+    fn app_entrypoints_cannot_escape_package_root() {
+        assert!(valid_relative_entrypoint("bin/app").is_ok());
+        assert!(valid_relative_entrypoint("../outside").is_err());
+        assert!(valid_relative_entrypoint("/etc/passwd").is_err());
+        assert!(valid_relative_entrypoint("bin\\\\app").is_err());
+    }
+    #[test]
     fn sha256_is_stable() {
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
