@@ -117,14 +117,14 @@ fn check_dependencies(root: &Path, dependencies: &Dependencies, plans: &[&Plan],
     }
 
     if !dependencies.libraries.is_empty() {
-        if !command_available("pkg-config", root) {
-            return Err("OdRdza needs pkg-config/pkgconf to check native libraries; install pkg-config first".into());
-        }
+        let pkg_config = if command_available("pkg-config", root) { "pkg-config" } else if command_available("pkgconf", root) { "pkgconf" } else {
+            return Err("OdRdza needs pkg-config or pkgconf to check native libraries; install one first".into());
+        };
         for library in &dependencies.libraries {
-            let status = Command::new("pkg-config")
+            let status = Command::new(pkg_config)
                 .args(["--exists", library])
                 .status()
-                .map_err(|e| format!("cannot run pkg-config: {e}"))?;
+                .map_err(|e| format!("cannot run {pkg_config}: {e}"))?;
             if !status.success() {
                 return Err(format!("required native library '{library}' was not found by pkg-config"));
             }
