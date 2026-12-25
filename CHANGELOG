@@ -1,0 +1,7 @@
+# Changelog
+
+## Unreleased
+
+- Extracted the RDZA Rust package manager into its own repository.
+- Added the `rdza-build` module with `rdza build` and `rdza clean` commands.
+- Added bilingual documentation and Rust CI checks.

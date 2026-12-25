@@ -1,93 +1,100 @@
-# RDZA - Menadżer Pakietów w Rust
+# RDZA — menedżer pakietów i aplikacji
 
+[English](README.en.md)
 
+RDZA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C i natywne binaria.
 
-## Getting started
+## Budowanie i testy
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.com/c4hwdp-group/rdza-rust-packet-manager.git
-git branch -M main
-git push -uf origin main
+```sh
+cargo test
+cargo build --release
 ```
 
-## Integrate with your tools
+## Polecenia
 
-* [Set up project integrations](https://gitlab.com/c4hwdp-group/rdza-rust-packet-manager/-/settings/integrations)
+```sh
+rdza init my-app
+rdza install ./my-app
+rdza install https://gitlab.com/group/package.git
+rdza install my-library@^1.2
+rdza search editor
+rdza info my-library
+rdza list
+rdza update
+rdza update my-library
+rdza run my-app --help
+rdza remove my-app
+rdza registry
+```
 
-## Collaborate with your team
+## Manifest pakietu
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+```toml
+[package]
+name = "my-app"
+version = "1.0.0"
+description = "Example app"
+kind = "application" # library | application | plugin | runtime
+language = "rust"     # rust | python | node | kotlin | c | native
 
-## Test and Deploy
+[application]
+bin = "my-app"
+# dla aplikacji skryptowych: runtime = "python3", entrypoint = "src/main.py"
+# dla binariów native: target = "aarch64-linux-android", entrypoint = "bin/my-app"
 
-Use the built-in continuous integration in GitLab.
+[dependencies]
+some-library = "^1.2"
+```
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+Aplikacje inne niż Rust muszą jawnie deklarować runtime i entrypoint. Pakiety native muszą deklarować dokładny target.
 
-***
+## Rejestr zdalny
 
-# Editing this README
+Domyślny indeks: `registry/index.json`. Można go nadpisać przez zmienną `RDZA_REGISTRY` albo `~/.rdza/config.toml`.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Każde wydanie w indeksie zawiera nazwę, wersję semver, URL archiwum i SHA-256. Suma jest sprawdzana przed ekstrakcją. Archiwa zawierają `rdza.toml`; zależności są rozwiązywane rekurencyjnie, a cykle wykrywane.
 
-## Suggestions for a good README
+## Biblioteki menedżera
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Zależności Rust są deklarowane w `Cargo.toml`:
+- `reqwest` — pobieranie indeksu i paczek HTTPS (rustls).
+- `serde`, `serde_json`, `toml` — manifesty i indeks.
+- `semver` — wersje i zakresy zależności.
+- `flate2`, `tar` — archiwa `.tar.gz`.
+- `sha2` — weryfikacja SHA-256.
+- `tempfile` — izolowane katalogi w testach.
 
-## Name
-Choose a self-explaining name for your project.
+## Bezpieczeństwo i ograniczenia
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+## Podsystem budowania: rdza-build
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+RDZA zawiera moduł `rdza-build`, który udostępnia wspólne polecenia budowania i czyszczenia projektu. Backend jest wykrywany automatycznie na podstawie plików projektu albo jawnie wybierany.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+```sh
+rdza build
+rdza build --system cmake
+rdza build --system make
+rdza build --system cargo
+rdza build --system npm
+rdza build --system python
+rdza build --system gradle
+rdza clean
+rdza clean --system cmake
+rdza build --dir ./ścieżka/do/projektu
+```
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+Obsługiwane backendy: Cargo, CMake, Make, npm, Python oraz Gradle (w tym projekty Kotlin). Dla CMake moduł konfiguruje katalog `build/`, a następnie uruchamia kompilację Release. Argumenty po opcjach RDZA są przekazywane do backendu.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Można ustawić backend w manifeście:
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+```toml
+[build]
+system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
+```
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Moduł nie instaluje automatycznie zewnętrznych toolchainów. Wymagane narzędzie (np. `cmake`, `make`, `cargo`, `npm` lub `gradle`) musi być dostępne w systemie.
