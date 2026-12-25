@@ -101,12 +101,34 @@ fn root() -> PathBuf {
 fn packages_dir() -> PathBuf { root().join("packages") }
 fn package_dir(name: &str, version: &str) -> PathBuf { packages_dir().join(name).join(version) }
 fn config_path() -> PathBuf { root().join("config.toml") }
+fn registry_urls() -> Vec<(String, String)> {
+    if let Ok(url) = env::var("RDZA_REGISTRY") {
+        return vec![("environment".into(), url)];
+    }
+    let config: toml::Value = fs::read_to_string(config_path()).ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let mut repos = Vec::new();
+    if let Some(table) = config.get("registries").and_then(toml::Value::as_table) {
+        for (name, value) in table {
+            if let Some(url) = value.as_str() { repos.push((name.clone(), url.to_string())); }
+        }
+    }
+    if repos.is_empty() {
+        let legacy = config.get("registry").and_then(toml::Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into());
+        repos.push(("default".into(), legacy));
+    }
+    repos.sort_by(|a,b| a.0.cmp(&b.0));
+    repos
+}
+
 fn registry_url() -> String {
-    if let Ok(url) = env::var("RDZA_REGISTRY") { return url; }
-    fs::read_to_string(config_path()).ok().and_then(|s| toml::from_str::<BTreeMap<String, String>>(&s).ok())
-        .and_then(|m| m.get("registry").cloned())
+    registry_urls().first().map(|(_,url)| url.clone())
         .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
 }
+
 fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let manifest_path = path.join("rdza.toml");
@@ -212,9 +234,29 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     Ok(())
 }
 fn fetch_index() -> Result<RegistryIndex, String> {
-    let bytes = download(&registry_url())?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("invalid registry index JSON: {e}"))
+    let repositories = registry_urls();
+    let mut merged = BTreeMap::<(String, String), RegistryPackage>::new();
+    let mut successful = 0usize;
+    let mut errors = Vec::new();
+    for (name, url) in repositories {
+        match download(&url).and_then(|bytes| serde_json::from_slice::<RegistryIndex>(&bytes)
+            .map_err(|e| format!("invalid registry index JSON: {e}"))) {
+            Ok(index) => {
+                successful += 1;
+                for release in index.packages {
+                    merged.entry((release.name.clone(), release.version.clone())).or_insert(release);
+                }
+            }
+            Err(error) => {
+                eprintln!("rdza: repository '{name}' unavailable: {error}");
+                errors.push(format!("{name}: {error}"));
+            }
+        }
+    }
+    if successful == 0 { return Err(format!("all package repositories failed: {}", errors.join("; "))); }
+    Ok(RegistryIndex { packages: merged.into_values().collect() })
 }
+
 fn choose_version(index: &RegistryIndex, name: &str, requirement: &str) -> Result<RegistryPackage, String> {
     let req = VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
     index.packages.iter().filter(|p| p.name == name)
@@ -574,6 +616,54 @@ fn plan_package(spec: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn repository_command(args: &[String]) -> Result<(), String> {
+    let action = args.first().map(String::as_str).unwrap_or("list");
+    let path = config_path();
+    let mut config: toml::Value = fs::read_to_string(&path).ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
+    if config.get("registries").is_none() {
+        config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(Default::default()));
+    }
+    let registries = config.get_mut("registries").and_then(toml::Value::as_table_mut)
+        .ok_or("[registries] must be a TOML table")?;
+    match action {
+        "list" | "ls" => {
+            if registries.is_empty() {
+                for (name,url) in registry_urls() { println!("{name}: {url}"); }
+            } else {
+                for (name,value) in registries.iter() {
+                    if let Some(url) = value.as_str() { println!("{name}: {url}"); }
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let name = args.get(1).ok_or("usage: rdza repo add <NAME> <HTTPS_INDEX_URL>")?;
+            let url = args.get(2).ok_or("usage: rdza repo add <NAME> <HTTPS_INDEX_URL>")?;
+            if !valid_name(name) { return Err("invalid repository name".into()); }
+            if !url.starts_with("https://") { return Err("repository index URL must use HTTPS".into()); }
+            registries.insert(name.clone(), toml::Value::String(url.clone()));
+            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            println!("Added repository '{name}'.");
+            Ok(())
+        }
+        "remove" | "rm" => {
+            let name = args.get(1).ok_or("usage: rdza repo remove <NAME>")?;
+            if registries.remove(name).is_none() { return Err(format!("repository not found: {name}")); }
+            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            println!("Removed repository '{name}'.");
+            Ok(())
+        }
+        other => Err(format!("unknown repo action '{other}' (available: list, add, remove)")),
+    }
+}
+
 fn refresh_registry() -> Result<(), String> {
     let index = fetch_index()?;
     println!("{}", i18n::tr("registry_refreshed", &index.packages.len().to_string()));
@@ -808,7 +898,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -869,7 +959,7 @@ fn main() {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
-        "registry" => println!("{}", i18n::tr("registry", &registry_url())),
+        "registry" => println!("{}", i18n::tr("registry", &registry_url())),\n        "repo" => repository_command(&rest).unwrap_or_else(|e| fail(e)),
         "download" => {
             let spec = rest.first().unwrap_or_else(|| fail("usage: rdza download <PACKAGE[@VERSION]>"));
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
