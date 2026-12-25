@@ -1,0 +1,13 @@
+[package]
+name = "communicator-node"
+version = "0.1.0"
+description = "Node.js core port of dyskretny-komunikator"
+kind = "application"
+language = "node"
+
+[application]
+runtime = "node"
+entrypoint = "src/main.js"
+
+[build]
+system = "npm"
