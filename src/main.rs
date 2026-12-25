@@ -89,7 +89,7 @@ fn registry_url() -> String {
     if let Ok(url) = env::var("RDZA_REGISTRY") { return url; }
     fs::read_to_string(config_path()).ok().and_then(|s| toml::from_str::<BTreeMap<String, String>>(&s).ok())
         .and_then(|m| m.get("registry").cloned())
-        .unwrap_or_else(|| "https://gitlab.com/c4hwdp-group/dyskretny-komunikator/-/raw/main/rdza/registry/index.json".into())
+        .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
 }
 fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_else(|e| fail(e)) }
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
