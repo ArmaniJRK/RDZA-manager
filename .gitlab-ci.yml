@@ -52,6 +52,7 @@ cargo-audit:
   image: rust:stable
   interruptible: true
   script:
+    - cargo generate-lockfile
     - cargo install cargo-audit --locked
     - cargo audit
 
