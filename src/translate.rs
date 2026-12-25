@@ -55,7 +55,14 @@ fn parse(source: &str, lang: Lang) -> Result<Vec<Stmt>, String> {
         let print_arg = match lang {
             Lang::Node if s.starts_with("console.log(") && s.ends_with(");") => Some(&s[12..s.len()-2]),
             Lang::Python if s.starts_with("print(") && s.ends_with(')') => Some(&s[6..s.len()-1]),
-            Lang::Rust if s.starts_with("println!(") && s.ends_with(");") => Some(&s[9..s.len()-2]),
+            Lang::Rust if s.starts_with("println!(") && s.ends_with(");") => {
+                let inside = &s[9..s.len()-2];
+                if let Some((format, value)) = inside.split_once(',') {
+                    if format.trim() == "\"{}\""
+                    { Some(value.trim()) }
+                    else { return Err(format!("line {n}: Rust println! supports only the portable {{}} format placeholder")); }
+                } else { Some(inside) }
+            },
             Lang::Kotlin if s.starts_with("println(") && s.ends_with(')') => Some(&s[8..s.len()-1]),
             Lang::C if s.starts_with("printf(") && s.ends_with(");") => {
                 let inside = &s[7..s.len()-2];
@@ -224,7 +231,7 @@ mod tests {
     }
     #[test]
     fn translates_between_rust_and_kotlin() {
-        let ir = parse("let mut count = 3;\nprintln!(count);\n", Lang::Rust).unwrap();
+        let ir = parse("let mut count = 3;\nprintln!(\"{}\", count);\n", Lang::Rust).unwrap();
         let kotlin = emit(&ir, Lang::Kotlin);
         assert!(kotlin.contains("var count = 3"));
         assert!(kotlin.contains("println(count)"));
@@ -235,7 +242,7 @@ mod tests {
             (Lang::C, "int value = 5;\nprintf(\"ready\");"),
             (Lang::Node, "let value = 5;\nconsole.log(value);"),
             (Lang::Python, "value = 5\nprint(value)"),
-            (Lang::Rust, "let mut value = 5;\nprintln!(value);"),
+            (Lang::Rust, "let mut value = 5;\nprintln!(\"{}\", value);"),
             (Lang::Kotlin, "var value = 5\nprintln(value)"),
         ];
         for (source, text) in samples {
