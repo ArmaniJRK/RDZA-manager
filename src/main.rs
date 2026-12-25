@@ -1,4 +1,4 @@
-use flate2::read::GzDecoder;
+mod build;\nuse flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
@@ -289,7 +289,7 @@ fn main() {
     let mut args = env::args().skip(1); let Some(cmd) = args.next() else { usage(); return; };
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
-        "--help" | "-h" | "help" => usage(),
+        "--help" | "-h" | "help" => usage(),\n        "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),\n        "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
