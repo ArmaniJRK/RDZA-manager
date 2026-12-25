@@ -142,6 +142,10 @@ fn registry_url() -> String {
         .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
 }
 
+fn valid_tor_proxy(proxy: &str) -> bool {
+    proxy.starts_with("socks5h://") && proxy.len() > "socks5h://".len()
+}
+
 fn transport_tor_settings() -> Result<(bool, String), String> {
     let config: toml::Value = fs::read_to_string(config_path()).ok()
         .and_then(|text| toml::from_str(&text).ok())
@@ -151,9 +155,6 @@ fn transport_tor_settings() -> Result<(bool, String), String> {
     let proxy = env::var("RDZA_TOR_PROXY").ok()
         .or_else(|| section.and_then(|v| v.get("proxy")).and_then(toml::Value::as_str).map(str::to_owned))
         .unwrap_or_else(|| "socks5h://127.0.0.1:9050".into());
-    if !proxy.starts_with("socks5h://") {
-        return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
-    }
     Ok((enabled, proxy))
 }
 
@@ -170,7 +171,7 @@ fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
         .ok_or("[transport] must be a TOML table")?;
     section.insert("tor".into(), toml::Value::Boolean(enabled));
     if let Some(proxy) = proxy {
-        if !proxy.starts_with("socks5h://") {
+        if !valid_tor_proxy(proxy) {
             return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
         }
         section.insert("proxy".into(), toml::Value::String(proxy.to_string()));
@@ -223,6 +224,7 @@ fn client() -> Client {
     let mut builder = Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")));
     match transport_tor_settings().unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}"))) {
         (true, proxy) => {
+            if !valid_tor_proxy(&proxy) { fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor"); }
             let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
             builder = builder.proxy(proxy);
         }
@@ -1324,6 +1326,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tor_proxy_requires_remote_dns_socks5h() {
+        assert!(valid_tor_proxy("socks5h://127.0.0.1:9050"));
+        assert!(!valid_tor_proxy("socks5://127.0.0.1:9050"));
+        assert!(!valid_tor_proxy("http://127.0.0.1:9050"));
+        assert!(!valid_tor_proxy("socks5h://"));
+    }
     #[test]
     fn package_names_are_restricted() {
         assert!(valid_name("rust-tools_2"));
