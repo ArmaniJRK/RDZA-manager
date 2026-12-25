@@ -58,7 +58,7 @@ remote_head() {
   line="$(git ls-remote --heads "$remote" "refs/heads/$BRANCH" 2>/dev/null)" || return 1
   oid="${line%%[[:space:]]*}"
   [[ -n "$oid" ]] || return 2
-  git cat-file -e "$oid^{commit}" 2>/dev/null || return 3
+  [[ "$oid" =~ ^[0-9a-fA-F]+$ ]] || return 3
   printf '%s' "$oid"
 }
 
@@ -85,7 +85,7 @@ sync_cycle() {
       log "fetch failed from $remote"; return 1;
     }
     ref="refs/remotes/$remote/$BRANCH"
-    oid="$(git rev-parse "$ref")"
+    oid="$(git rev-parse --verify "$ref^{commit}")" || { log "$remote ref is not a commit"; return 1; }
     git cat-file -e "$oid^{commit}" 2>/dev/null || { log "$remote returned an invalid commit object"; return 1; }
     if git merge-base --is-ancestor HEAD "$ref"; then
       git merge --ff-only "$ref" || return 1
