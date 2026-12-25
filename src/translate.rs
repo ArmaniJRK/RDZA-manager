@@ -131,6 +131,7 @@ fn emit(stmts: &[Stmt], target: Lang) -> String {
     if target == Lang::C {
         lines.push("#include <stdio.h>".to_string());
         lines.push("#include <stdbool.h>".to_string());
+        lines.push("#define COLA_PRINT(value) _Generic((value), char*: printf(\"%s\\n\", (value)), const char*: printf(\"%s\\n\", (value)), default: printf(\"%g\\n\", (double)(value)))".to_string());
         lines.push("int main(void) {".to_string());
     }
     for st in stmts {
