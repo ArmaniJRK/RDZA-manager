@@ -174,7 +174,3 @@ cola odcola rebuild
 ```
 
 See docs/odrdza.md for the descriptor format.
-
-## Cross-language translator
-
-COLA includes a bidirectional C, Node.js, Python, Rust and Kotlin translator built on a shared intermediate representation. The initial portable subset covers simple declarations/assignments, print statements, return and comments; it does not claim to translate arbitrary programs. Unsupported constructs are rejected explicitly. Usage: `cola translate --from python --to rust app.py --output app.rs`. See `docs/cola-translate.md`.
