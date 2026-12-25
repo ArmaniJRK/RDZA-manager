@@ -454,6 +454,24 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn plan_package(spec: &str) -> Result<(), String> {
+    let (name, requirement) = spec.split_once('@').unwrap_or((spec, "*"));
+    if !valid_name(name) { return Err("invalid package name".into()); }
+    let index = fetch_index()?;
+    let release = choose_version(&index, name, requirement)?;
+    let mut visiting = BTreeSet::new();
+    let mut checked = BTreeSet::new();
+    let mut plan = Vec::new();
+    preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
+    if plan.is_empty() { println!("{name} {requirement}: already installed"); }
+    else {
+        println!("Install plan (dependencies first):");
+        for (number, item) in plan.iter().enumerate() { println!("  {}. + {item}", number + 1); }
+        println!("All declared system tools, runtimes and native libraries are available.");
+    }
+    Ok(())
+}
+
 fn refresh_registry() -> Result<(), String> {
     let index = fetch_index()?;
     println!("{}", i18n::tr("registry_refreshed", &index.packages.len().to_string()));
@@ -673,7 +691,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -740,7 +758,7 @@ fn main() {
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
             println!("Downloaded to {}", path.display());
         }
-        "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),
+        "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),\n        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: rdza plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
@@ -836,6 +854,22 @@ mod tests {
         let encoder = builder.into_inner().unwrap();
         let bytes = encoder.finish().unwrap();
         assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
+    }
+    #[test]
+    fn manifest_parses_declared_host_requirements() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("rdza.toml"), "[package]\nname='req-test'\nversion='1.0.0'\n[requirements]\ntools=['git']\nruntimes=['python3']\nlibraries=['zlib']\n").unwrap();
+        let m = read_manifest(dir.path()).unwrap();
+        assert_eq!(m.requirements.tools, vec!["git"]);
+        assert_eq!(m.requirements.runtimes, vec!["python3"]);
+        assert_eq!(m.requirements.libraries, vec!["zlib"]);
+    }
+    #[test]
+    fn missing_host_tool_is_reported_before_install() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("rdza.toml"), "[package]\nname='req-test'\nversion='1.0.0'\n[requirements]\ntools=['rdza-definitely-missing-tool-9f4d']\n").unwrap();
+        let manifest = read_manifest(dir.path()).unwrap();
+        assert!(check_system_requirements(&manifest).unwrap_err().contains("rdza-definitely-missing-tool-9f4d"));
     }
     #[test]
     fn sha256_is_stable() {
