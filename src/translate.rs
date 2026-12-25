@@ -230,6 +230,26 @@ mod tests {
         assert!(kotlin.contains("println(count)"));
     }
     #[test]
+    fn every_language_pair_has_a_registered_translation_path() {
+        let samples = [
+            (Lang::C, "int value = 5;\\nprintf(\"ready\");"),
+            (Lang::Node, "let value = 5;\\nconsole.log(value);"),
+            (Lang::Python, "value = 5\\nprint(value)"),
+            (Lang::Rust, "let mut value = 5;\\nprintln!(value);"),
+            (Lang::Kotlin, "var value = 5\\nprintln(value)"),
+        ];
+        for (source, text) in samples {
+            let ir = parse(text, source).unwrap();
+            for target in [Lang::C, Lang::Node, Lang::Python, Lang::Rust, Lang::Kotlin] {
+                if source != target {
+                    let output = emit(&ir, target);
+                    assert!(!output.trim().is_empty(), "{} -> {}", source.name(), target.name());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rejects_unknown_syntax_instead_of_silently_corrupting_it() {
         assert!(parse("while (true) { break; }", Lang::Rust).unwrap_err().contains("unsupported"));
     }
