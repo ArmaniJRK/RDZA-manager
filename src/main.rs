@@ -823,7 +823,7 @@ mod tests {
         append_member(&mut archive, "control.tar.gz", b"abc");
         let members = parse_ar_members(&archive).unwrap();
         assert_eq!(members.get("debian-binary").unwrap().to_vec(), b"2.0\n");
-        assert_eq!(members.get("control.tar.gz").unwrap().to_vec(), b"abc");
+        assert_eq!(*members.get("control.tar.gz").unwrap(), &b"abc"[..]);
     }
     #[test]
     fn debian_version_is_converted_to_valid_semver() {
