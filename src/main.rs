@@ -287,9 +287,9 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
 }
 fn usage() {
     if odrdza::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\\n\\nUŻYCIE:\\n  rdza init [KATALOG]\\n  rdza install <ŚCIEŻKA|GIT_URL|PAKIET[@WERSJA]>\\n  rdza update [PAKIET]\\n  rdza remove <NAZWA>\\n  rdza list\\n  rdza search <TEKST>\\n  rdza info <NAZWA>\\n  rdza run <APLIKACJA> [ARGUMENTY...]\\n  rdza registry\\n  rdza build [--system BACKEND] [--dir KATALOG]\\n  rdza clean [--system BACKEND] [--dir KATALOG]\\n\\nManifest: OdRdza.rdza (rdza.toml nadal jest obsługiwany).");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nUŻYCIE:\n  rdza init [KATALOG]\n  rdza install <ŚCIEŻKA|GIT_URL|PAKIET[@WERSJA]>\n  rdza update [PAKIET]\n  rdza remove <NAZWA>\n  rdza list\n  rdza search <TEKST>\n  rdza info <NAZWA>\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n\nManifest: OdRdza.rdza (rdza.toml nadal jest obsługiwany).");
     } else {
-        println!("RDZA 0.3.0 — Rust package & application manager\\n\\nUSAGE:\\n  rdza init [DIR]\\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\\n  rdza update [PACKAGE]\\n  rdza remove <NAME>\\n  rdza list\\n  rdza search <TEXT>\\n  rdza info <NAME>\\n  rdza run <APP> [ARGS...]\\n  rdza registry\\n  rdza build [--system BACKEND] [--dir DIR]\\n  rdza clean [--system BACKEND] [--dir DIR]\\n\\nManifest: OdRdza.rdza (legacy rdza.toml is supported).");
+        println!("RDZA 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n\nManifest: OdRdza.rdza (legacy rdza.toml is supported).");
     }
 }
 fn main() {
