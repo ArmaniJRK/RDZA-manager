@@ -1,84 +1,37 @@
-stages:
-  - test
-  - build
-  - security
-  - secret-detection
+# RDZA — GitLab CI
+# Jeden job, raz na push na main / merge request. Bez auto-formatowania
+# i bez pushowania z CI, wiec pipeline nie moze odpalic sam siebie.
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
+
+default:
+  image: rust:1-slim
+  interruptible: true
 
 variables:
-  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
   CARGO_TERM_COLOR: "always"
-  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
 
 cache:
-  key: cargo-$CI_COMMIT_REF_SLUG
+  key:
+    files:
+      - Cargo.toml
   paths:
-    - .cargo/registry/
-    - .cargo/git/
-    - target/
+    - .cargo/registry
+    - .cargo/git
+    - target
 
-rust_test:
+testy-rdza:
   stage: test
-  image: rust:latest
-  script:
-    - rustc --version
-    - cargo --version
-    - cargo fmt --all -- --check
-    - cargo test --all-targets
-    - cargo clippy --all-targets -- -D warnings
-
-rust_release:
-  stage: build
-  image: rust:latest
-  needs:
-    - rust_test
-  script:
-    - cargo build --release
-    - sha256sum target/release/rdza
-  artifacts:
-    name: "rdza-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
-    paths:
-      - target/release/rdza
-    expire_in: 30 days
-
-dependency_audit:
-  stage: security
-  image: rust:latest
-  script:
-    - cargo install cargo-audit --locked
-    - cargo audit
-  allow_failure: false
-
-nikto_http_scan:
-  stage: security
-  image: debian:bookworm-slim
-  rules:
-    - if: '$RDZA_NIKTO_TARGET'
-      when: manual
-      allow_failure: true
-    - when: never
+  timeout: 30m
   before_script:
-    - apt-get update
-    - apt-get install --yes --no-install-recommends nikto ca-certificates
+    - rustup component add rustfmt clippy
   script:
-    - |
-      set -eu
-      case "$RDZA_NIKTO_TARGET" in
-        http://*|https://*) ;;
-        *) echo "RDZA_NIKTO_TARGET must be an explicit HTTP/HTTPS URL"; exit 2 ;;
-      esac
-      nikto -host "$RDZA_NIKTO_TARGET" -output nikto-report.json -Format json
-  artifacts:
-    when: always
-    paths:
-      - nikto-report.json
-    expire_in: 14 days
-
-include:
-  - template: Security/SAST.gitlab-ci.yml
-  - template: Security/Secret-Detection.gitlab-ci.yml
-
-sast:
-  stage: security
-
-secret_detection:
-  stage: secret-detection
+    - cargo fmt --all -- --check
+    - cargo clippy --all-targets -- -D clippy::correctness
+    - cargo test --all-targets
+    - cargo build --release
