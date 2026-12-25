@@ -174,3 +174,7 @@ cola odcola rebuild
 ```
 
 Szczegóły: docs/odrdza.md.
+
+## Szyfrowanie plików
+
+COLA ma wbudowane szyfrowanie plików w formacie age: `cola crypto encrypt PLIK` i `cola crypto decrypt PLIK.age`. Hasło jest pobierane bez wyświetlania na ekranie, pliki wyjściowe nie są nadpisywane, a na Unixie otrzymują uprawnienia `0600`. To szyfrowanie plików, niezależne od podpisywania indeksów pakietów Ed25519. Szczegóły: `docs/cola-crypto.md`.
