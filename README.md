@@ -138,7 +138,7 @@ Indeks podpisany zawiera pole `signature` z `key_id` i `signature`. Podpis jest 
 
 RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
 
-Na tym etapie nie ma jeszcze podpisów wydawcy, pełnego lockfile z obsługą `rdza sync`, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
+RDZA obsługuje podpisy indeksów Ed25519, lockfile z `rdza sync`, transakcyjny rollback i kontrolę reverse dependencies. Podpisy wymagają zaufanych kluczy oraz `require_signatures = true` dla obowiązkowej weryfikacji. Nie ma jeszcze podpisów poszczególnych archiwów, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
 
 ## Backendy budowania
 
