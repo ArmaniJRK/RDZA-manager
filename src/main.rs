@@ -1237,7 +1237,8 @@ fn main() {
         "--help" | "-h" | "help" => usage(),
         "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),
         "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
-        "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),\n        "transport-tor" => transport_tor_command(&rest).unwrap_or_else(|e| fail(e)),
+        "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),
+        "transport-tor" => transport_tor_command(&rest).unwrap_or_else(|e| fail(e)),
         "tui" | "ui" => tui::run().unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -1285,17 +1286,23 @@ fn main() {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
-        "registry" => println!("{}", i18n::tr("registry", &registry_url())),\n        "repo" => repository_command(&rest).unwrap_or_else(|e| fail(e)),\n        "key" => key_command(&rest).unwrap_or_else(|e| fail(e)),
+        "registry" => println!("{}", i18n::tr("registry", &registry_url())),
+        "repo" => repository_command(&rest).unwrap_or_else(|e| fail(e)),
+        "key" => key_command(&rest).unwrap_or_else(|e| fail(e)),
         "download" => {
             let spec = rest.first().unwrap_or_else(|| fail("usage: rdza download <PACKAGE[@VERSION]>"));
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
             println!("Downloaded to {}", path.display());
         }
-        "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),\n        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: rdza plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
+        "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),
+        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: rdza plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
-        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "sync" => sync_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),\n        "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
+        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),
+        "sync" => sync_lockfile().unwrap_or_else(|e| fail(e)),
+        "history" => show_history().unwrap_or_else(|e| fail(e)),
+        "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
         "freeze" => {
             let rows = installed().unwrap_or_else(|e| fail(e));
             for (name, version, _, _) in rows { println!("{name}=={version}"); }
