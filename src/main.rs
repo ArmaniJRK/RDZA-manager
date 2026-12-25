@@ -926,6 +926,50 @@ fn doctor() -> Result<(), String> {
     } else { Err(format!("doctor found problems:\n- {}", problems.join("\n- "))) }
 }
 
+#[derive(Debug, Deserialize)]
+struct LockedPackage {
+    name: String,
+    version: String,
+}
+#[derive(Debug, Deserialize)]
+struct RdzaLockfile {
+    manifest: String,
+    #[serde(default)]
+    package: Vec<LockedPackage>,
+}
+
+fn sync_lockfile() -> Result<(), String> {
+    let project = env::current_dir().map_err(|e| e.to_string())?;
+    let manifest = read_manifest(&project)?;
+    let path = project.join("rdza.lock");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}; run rdza lock first", path.display()))?;
+    let lock: RdzaLockfile = toml::from_str(&text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
+    if lock.manifest != manifest.package.name {
+        return Err(format!("rdza.lock belongs to manifest '{}', not '{}'", lock.manifest, manifest.package.name));
+    }
+    let index = fetch_index()?;
+    let mut releases = Vec::new();
+    let mut visiting = BTreeSet::new();
+    let mut checked = BTreeSet::new();
+    let mut plan = Vec::new();
+    for locked in &lock.package {
+        let release = choose_version(&index, &locked.name, &format!("={}", locked.version))?;
+        preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
+        releases.push(release);
+    }
+    if releases.is_empty() { println!("Lockfile contains no dependencies."); return Ok(()); }
+    println!("Locked install plan:");
+    for item in &plan { println!("  + {item}"); }
+    install_transaction(|| {
+        for release in &releases {
+            install_registry_release(release, &mut BTreeSet::new(), &index)?;
+        }
+        Ok(())
+    })?;
+    println!("Project dependencies synchronized from rdza.lock.");
+    Ok(())
+}
+
 fn write_lockfile() -> Result<(), String> {
     let project = env::current_dir().map_err(|e| e.to_string())?;
     let manifest = read_manifest(&project)?;
@@ -958,7 +1002,7 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n  rdza key list|add|remove\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza sync                      # install exact versions from rdza.lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n  rdza key list|add|remove\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
         println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
@@ -1029,7 +1073,7 @@ fn main() {
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
-        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),\n        "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
+        "lock" => write_lockfile().unwrap_or_else(|e| fail(e)),\n        "sync" => sync_lockfile().unwrap_or_else(|e| fail(e)),\n        "history" => show_history().unwrap_or_else(|e| fail(e)),\n        "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
         "freeze" => {
             let rows = installed().unwrap_or_else(|e| fail(e));
             for (name, version, _, _) in rows { println!("{name}=={version}"); }
