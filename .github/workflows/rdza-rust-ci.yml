@@ -67,7 +67,7 @@ jobs:
       - name: Checkout current PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
           persist-credentials: false
 
       - name: Install stable Rust with rustfmt and Clippy
