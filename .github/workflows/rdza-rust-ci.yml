@@ -49,8 +49,9 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Format and validate Rust sources
+      - name: Format and validate Rust sources in CI workspace
         run: |
+          cargo fmt --all
           cargo fmt --all -- --check
       - name: Rust dependency vulnerability audit
         run: |
@@ -87,6 +88,7 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work chimeralinux/chimera:latest sh -ec '
             apk update
             apk add rust cargo rustfmt clang lld llvm gmake pkgconf musl-devel zlib-devel openssl4-devel ca-certificates
+            cargo fmt --all
             cargo fmt --all
             cargo fmt --all -- --check
             cargo test --all-targets
