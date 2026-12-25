@@ -104,24 +104,3 @@ system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
 ```
 
 The module does not install external toolchains automatically. The required tool (such as `cmake`, `make`, `cargo`, `npm` or `gradle`) must already be available on the system.
-
-
-## OdRdza manifest format
-
-New packages use `OdRdza.rdza` (TOML syntax) for package metadata, dependencies, application settings and build backend selection. Legacy `rdza.toml` remains supported; the new file takes precedence when both exist.
-
-```toml
-[package]
-name = "my-app"
-version = "1.0.0"
-kind = "application"
-language = "rust"
-
-[dependencies]
-some-library = "^1.2"
-
-[build]
-system = "cargo"
-```
-
-Create a manifest with `rdza init [DIR]`. Set `RDZA_LANG=pl` or `RDZA_LANG=en` to choose the CLI help language.

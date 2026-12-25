@@ -1,5 +1,5 @@
 [dependencies]
-tools = ["cargo"]
+tools = ["cargo", "rustc"]
 libraries = []
 
 [build]

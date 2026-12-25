@@ -5,7 +5,7 @@ OdRdza is a build backend alongside Cargo, CMake, Make, npm, Python and Gradle. 
 ## Example descriptor
 
 [dependencies]
-tools = ["cargo", "pkg-config"]
+tools = ["cargo", "rustc"]
 libraries = []
 
 [build]
@@ -27,7 +27,7 @@ steps = [
 - if libraries are declared, pkg-config/pkgconf must be installed;
 - missing dependencies stop the build with an actionable error.
 
-OdRdza verifies prerequisites but does not silently install host packages. Installation differs between Termux, Debian/Ubuntu, Fedora, Arch, macOS and Windows; use the relevant system package manager.
+The RDZA manager itself uses Rust crates already declared in Cargo.toml (reqwest with rustls, serde, serde_json, toml, semver, flate2, tar and sha2); it does not need extra system libraries for those crates. OdRdza verifies project prerequisites but does not silently install host packages. Installation differs between Termux, Debian/Ubuntu, Fedora, Arch, macOS and Windows; use the relevant system package manager.
 
 ## Build steps
 

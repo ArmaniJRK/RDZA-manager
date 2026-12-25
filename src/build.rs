@@ -179,7 +179,8 @@ mod tests {
     fn detects_odrdza_descriptor_before_cargo() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
-        fs::write(d.path().join("OdRdza.rdza"), "[build]\\nsteps = [{ program = \\"cargo\\" }]").unwrap();
+        fs::write(d.path().join("OdRdza.rdza"), r#"[build]
+steps = [{ program = "cargo" }]"#).unwrap();
         assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
     }
     #[test]
