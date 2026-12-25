@@ -8,12 +8,14 @@ on:
       - feature/odrdza-build-backend
       - security/hardening-core
       - 'automation/**'
+      - automation/rdza-sync-agent-live
   pull_request:
     branches:
       - main
       - fix/archive-security
       - feature/odrdza-build-backend
       - automation/rdza-sync-agent
+      - automation/rdza-sync-agent-live
   workflow_dispatch:
     inputs:
       nikto_target:
