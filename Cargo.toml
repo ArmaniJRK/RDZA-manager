@@ -7,7 +7,7 @@ description = "COLA cross-platform package and application manager"
 license = "MIT"
 
 [[bin]]
-name = "rdza"
+name = "cola"
 path = "src/main.rs"
 
 [dependencies]
