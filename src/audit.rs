@@ -53,11 +53,24 @@ fn validate_program(program: &str) -> Result<(), String> {
 
 fn execute(spec: &ModuleSpec, run_check: bool) -> Result<String, String> {
     validate_program(&spec.program)?;
-    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && !spec.check_args.is_empty() && env::var("COLA_NIKTO_TARGET").is_err() {
-        return Err("scan not started: set COLA_NIKTO_TARGET to an explicitly authorized HTTP/HTTPS staging URL; version detection only is safe by default".into());
+    let configured_args = if run_check && !spec.check_args.is_empty() { &spec.check_args } else { &spec.version_args };
+    let mut args = configured_args.clone();
+    if spec.name.to_ascii_lowercase().contains("nikto") && run_check && !spec.check_args.is_empty() {
+        let target = env::var("COLA_NIKTO_TARGET")
+            .map_err(|_| "scan not started: set COLA_NIKTO_TARGET to an explicitly authorized HTTP/HTTPS staging URL".to_string())?;
+        let parsed = reqwest::Url::parse(&target).map_err(|_| "COLA_NIKTO_TARGET must be a valid URL".to_string())?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none()
+            || !parsed.username().is_empty() || parsed.password().is_some()
+            || parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err("COLA_NIKTO_TARGET must be an HTTP/HTTPS URL without credentials, query, or fragment".into());
+        }
+        let placeholder = "${COLA_NIKTO_TARGET}";
+        if !args.iter().any(|arg| arg.contains(placeholder)) {
+            return Err("Nikto check_args must contain the literal ${COLA_NIKTO_TARGET} placeholder; the target is never guessed".into());
+        }
+        args = args.iter().map(|arg| arg.replace(placeholder, &target)).collect();
     }
-    let args = if run_check && !spec.check_args.is_empty() { &spec.check_args } else { &spec.version_args };
-    let output = Command::new(&spec.program).args(args).output()
+    let output = Command::new(&spec.program).args(&args).output()
         .map_err(|e| format!("cannot start {}: {e}", spec.program))?;
     if !output.status.success() {
         return Err(format!("{} exited with {}; {}", spec.program, output.status,
@@ -128,6 +141,6 @@ mod tests {
 
     #[test]
     fn version_arguments_are_nonempty() {
-        assert_eq!(default_version_args(), vec!["--version"]);
+        assert_eq!(default_version_args(), vec!["--version".to_string()]);
     }
 }
