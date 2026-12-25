@@ -418,7 +418,7 @@ fn parse_deb_fields(text: &str) -> BTreeMap<String, String> {
     let mut fields = BTreeMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
-        if line.starts_with(' ') || line.starts_with('\\t') {
+        if line.starts_with(' ') || line.starts_with('\t') {
             if let Some(key) = &current {
                 let value = fields.entry(key.clone()).or_insert_with(String::new);
                 value.push(' ');
