@@ -70,3 +70,31 @@ Rust dependencies are declared in `Cargo.toml`:
 RDZA verifies archive SHA-256, validates archive paths and rejects symbolic/hard links. Default installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix.
 
 Publisher signatures, a complete lockfile, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
+
+## Build subsystem: rdza-build
+
+RDZA includes the `rdza-build` module, exposing unified project build and clean commands. The backend is auto-detected from project files or selected explicitly.
+
+```sh
+rdza build
+rdza build --system cmake
+rdza build --system make
+rdza build --system cargo
+rdza build --system npm
+rdza build --system python
+rdza build --system gradle
+rdza clean
+rdza clean --system cmake
+rdza build --dir ./path/to/project
+```
+
+Supported backends: Cargo, CMake, Make, npm, Python and Gradle (including Kotlin projects). For CMake, the module configures the `build/` directory and runs a Release build. Arguments after RDZA options are forwarded to the backend.
+
+The backend can be selected in the manifest:
+
+```toml
+[build]
+system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
+```
+
+The module does not install external toolchains automatically. The required tool (such as `cmake`, `make`, `cargo`, `npm` or `gradle`) must already be available on the system.

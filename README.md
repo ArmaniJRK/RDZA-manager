@@ -70,3 +70,31 @@ Zależności Rust są deklarowane w `Cargo.toml`:
 RDZA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `RDZA_HOME` zmienia prefiks.
 
 Na tym etapie nie ma jeszcze podpisów wydawcy, kompletnego lockfile, transakcyjnego rollbacku, kontroli reverse dependencies, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
+
+## Podsystem budowania: rdza-build
+
+RDZA zawiera moduł `rdza-build`, który udostępnia wspólne polecenia budowania i czyszczenia projektu. Backend jest wykrywany automatycznie na podstawie plików projektu albo jawnie wybierany.
+
+```sh
+rdza build
+rdza build --system cmake
+rdza build --system make
+rdza build --system cargo
+rdza build --system npm
+rdza build --system python
+rdza build --system gradle
+rdza clean
+rdza clean --system cmake
+rdza build --dir ./ścieżka/do/projektu
+```
+
+Obsługiwane backendy: Cargo, CMake, Make, npm, Python oraz Gradle (w tym projekty Kotlin). Dla CMake moduł konfiguruje katalog `build/`, a następnie uruchamia kompilację Release. Argumenty po opcjach RDZA są przekazywane do backendu.
+
+Można ustawić backend w manifeście:
+
+```toml
+[build]
+system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
+```
+
+Moduł nie instaluje automatycznie zewnętrznych toolchainów. Wymagane narzędzie (np. `cmake`, `make`, `cargo`, `npm` lub `gradle`) musi być dostępne w systemie.
