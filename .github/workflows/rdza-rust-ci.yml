@@ -7,11 +7,13 @@ on:
       - fix/archive-security
       - feature/odrdza-build-backend
       - security/hardening-core
+      - automation/rdza-sync-agent
   pull_request:
     branches:
       - main
       - fix/archive-security
       - feature/odrdza-build-backend
+      - automation/rdza-sync-agent
   workflow_dispatch:
     inputs:
       nikto_target:
