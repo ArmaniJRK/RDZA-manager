@@ -544,6 +544,11 @@ fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&
     if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
     let dest = package_dir(&name, &version)?;
     if dest.exists() { println!("Already installed: {identity}"); return Ok(()); }
+    if manifest.package.kind == "application" && manifest.package.language == "rust"
+        && env::var("RDZA_ALLOW_PACKAGE_BUILD").as_deref() != Ok("1")
+    {
+        return Err(format!("installing {identity} requires executing Cargo build scripts; set RDZA_ALLOW_PACKAGE_BUILD=1 only for trusted packages"));
+    }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
         let idx = match index { Some(i) => i, None => return Err(format!("{identity} has dependencies; a registry index is required")) };
