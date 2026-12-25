@@ -59,7 +59,7 @@ fn parse(source: &str, lang: Lang) -> Result<Vec<Stmt>, String> {
             Lang::Kotlin if s.starts_with("println(") && s.ends_with(')') => Some(&s[8..s.len()-1]),
             Lang::C if s.starts_with("printf(") && s.ends_with(");") => {
                 let inside = &s[7..s.len()-2];
-                if inside.starts_with('"') && inside.ends_with('"') && !inside.contains("%") { Some(&inside[1..inside.len()-1]) } else { return Err(format!("line {n}: portable C printf supports only a plain string literal")); }
+                if inside.starts_with('"') && inside.ends_with('"') && !inside.contains("%") { Some(inside) } else { return Err(format!("line {n}: portable C printf supports only a plain string literal")); }
             }
             _ => None,
         };
@@ -104,7 +104,7 @@ fn parse(source: &str, lang: Lang) -> Result<Vec<Stmt>, String> {
         if lang == Lang::Python && declaration.split_whitespace().count() == 1 && ident(declaration) {
             return Err(format!("line {n}: unsupported Python statement"));
         }
-        return Err(format!("line {n}: unsupported { } syntax; supported subset: variable assignments, print/println, return, comments", lang.name()));
+        return Err(format!("line {n}: unsupported {} syntax; supported subset: variable assignments, print/println, return, comments", lang.name()));
     }
     Ok(out)
 }
@@ -149,7 +149,7 @@ fn emit(stmts: &[Stmt], target: Lang) -> String {
                     Lang::Node => format!("console.log({v});"),
                     Lang::Rust => format!("println!(\"{{}}\", {v});"),
                     Lang::Kotlin => format!("println({v})"),
-                    Lang::C => format!("printf(\"%s\\n\", {v});"),
+                    Lang::C => if v.starts_with('"') { format!("printf(\"%s\\n\", {v});") } else { format!("printf(\"%d\\n\", {v});") },
                 }
             }
             Stmt::Return(v) => match (target, v) {
