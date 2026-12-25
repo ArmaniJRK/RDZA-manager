@@ -2,7 +2,7 @@
 
 [Polski](README.md)
 
-RDZA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and launches Rust, Python, Node.js, Kotlin, C and native applications through declared runtimes. It is not a chatbot or communicator.
+RDZA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and launches Rust, Python, Node.js, Kotlin, C and native applications through declared runtimes.
 
 ## Build and test
 
