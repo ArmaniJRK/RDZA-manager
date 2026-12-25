@@ -238,6 +238,9 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
     if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
     Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
+    if let Some(required) = m.package.rust_version.as_deref() {
+        Version::parse(required).map_err(|_| "package.rust-version must be a semantic version".to_string())?;
+    }
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) { return Err(format!("unsupported package.kind: {}", m.package.kind)); }
     if !["rust", "python", "node", "kotlin", "c", "native"].contains(&m.package.language.as_str()) {
         return Err(format!("unsupported package.language: {}", m.package.language));
@@ -1477,10 +1480,13 @@ mod tests {
         let encoder = GzEncoder::new(Vec::new(), Compression::default());
         let mut builder = tar::Builder::new(encoder);
         let mut header = tar::Header::new_gnu();
+        let traversal = b"../outside.txt";
+        header.as_mut_bytes()[..traversal.len()].copy_from_slice(traversal);
+        header.as_mut_bytes()[traversal.len()] = 0;
         header.set_size(4);
         header.set_mode(0o644);
         header.set_cksum();
-        builder.append_data(&mut header, "../outside.txt", &b"evil"[..]).unwrap();
+        builder.append(&header, &b"evil"[..]).unwrap();
         let encoder = builder.into_inner().unwrap();
         let bytes = encoder.finish().unwrap();
         assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
