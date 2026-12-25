@@ -1,3 +1,4 @@
+mod build;
 use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
@@ -1057,7 +1058,7 @@ fn runtime_doctor() -> Result<(), String> {
     else { Err(format!("missing required build prerequisites: {}", missing.join(", "))) }
 }
 fn usage() {
-    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza doctor\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
+    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|FILE.deb|FILE.tar|FILE.tar.gz|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza doctor\n  rdza build [--system BACKEND] [--dir DIR] [-- BACKEND_ARGS...]\n  rdza clean [--system BACKEND] [--dir DIR]\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
 }
 fn main() {
     let mut args = env::args().skip(1);
@@ -1186,6 +1187,8 @@ fn main() {
         }
         "registry" => println!("Registry: {}", registry_url()),
         "doctor" => runtime_doctor().unwrap_or_else(|e| fail(e)),
+        "build" => build::build(&rest).unwrap_or_else(|e| fail(e)),
+        "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
         "run" => {
             let name = rest
                 .first()
