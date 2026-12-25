@@ -943,12 +943,19 @@ fn check_reverse_dependencies(name: &str) -> Result<(), String> {
     }
 }
 
-pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
+fn remove_transaction(name: &str) -> Result<(), String> {
     if !valid_name(name) { return Err("invalid package name".into()); }
+    let _lock = TransactionLock::acquire()?;
     check_reverse_dependencies(name)?;
     let dir = packages_dir().join(name);
     if !dir.exists() { return Err(format!("package not installed: {name}")); }
-    fs::remove_dir_all(&dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))
+    fs::remove_dir_all(&dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
+    let _ = append_history("remove", &[name.to_string()]);
+    Ok(())
+}
+
+pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
+    remove_transaction(name)
 }
 
 fn doctor() -> Result<(), String> {
