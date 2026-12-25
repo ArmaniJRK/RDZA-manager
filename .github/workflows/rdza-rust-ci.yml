@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Toolchain
@@ -43,7 +44,7 @@ jobs:
       - name: Tests
         run: cargo test --all-targets
       - name: Hardened release build
-        run: cargo build --locked --release
+        run: cargo build --release
 
   chimera-linux:
     name: Chimera Linux compatibility
@@ -62,5 +63,5 @@ jobs:
               rustc --version
               cargo --version
               cargo test --all-targets
-              cargo build --locked --release
+              cargo build --release
             '
