@@ -288,10 +288,19 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     }
     rows.sort(); Ok(rows)
 }
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
 fn download(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = client().get(url).send().map_err(|e| format!("download {url}: {e}"))?
+    let response = client().get(url).send().map_err(|e| format!("download {url}: {e}"))?
         .error_for_status().map_err(|e| format!("HTTP error for {url}: {e}"))?;
-    let mut bytes = Vec::new(); response.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if response.content_length().is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
+        return Err(format!("download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"));
+    }
+    let mut bytes = Vec::new();
+    response.take(MAX_DOWNLOAD_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err(format!("download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"));
+    }
     Ok(bytes)
 }
 fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
@@ -708,29 +717,58 @@ fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String>
         .and_then(|_| install_transaction(|| install_local(&temp, visiting, index.as_ref())));
     let _ = fs::remove_dir_all(&temp); result
 }
+fn safe_package_path(root: &Path, relative: &Path, label: &str) -> Result<PathBuf, String> {
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative.components().any(|part| matches!(
+            part,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        ))
+    {
+        return Err(format!("{label} must be a relative path inside the installed package"));
+    }
+    let root_real = fs::canonicalize(root)
+        .map_err(|e| format!("cannot resolve package directory {}: {e}", root.display()))?;
+    let path = fs::canonicalize(root.join(relative))
+        .map_err(|e| format!("cannot resolve {label} {}: {e}", relative.display()))?;
+    if !path.starts_with(&root_real) {
+        return Err(format!("{label} resolves outside the installed package"));
+    }
+    if !path.is_file() {
+        return Err(format!("{label} is not a regular file: {}", path.display()));
+    }
+    Ok(path)
+}
+
 fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     let rows = installed().map_err(|e| e.to_string())?;
-    let (_, version, kind, _) = rows.iter().rev().find(|(n,_,k,_)| n == name && k == "application")
+    let (_, version, _, _) = rows.iter().rev()
+        .find(|(installed_name, _, kind, _)| installed_name == name && kind == "application")
         .ok_or_else(|| format!("application not installed: {name}"))?;
     let dir = package_dir(name, version);
     let manifest = read_manifest(&dir)?;
     let app = manifest.application.ok_or("application manifest section is required")?;
-    let (program, mut command_args): (String, Vec<String>) = if manifest.package.language == "rust" {
-        let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
-        let executable = dir.join("target").join("release").join(&bin);
-        if !executable.exists() { return Err(format!("built executable not found: {}", executable.display())); }
-        (executable.to_string_lossy().into_owned(), Vec::new())
-    } else if manifest.package.language == "native" {
-        let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
-        (dir.join(entry).to_string_lossy().into_owned(), Vec::new())
-    } else {
-        let runtime = app.runtime.ok_or("application.runtime is required")?;
-        let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
-        (runtime, vec![dir.join(entry).to_string_lossy().into_owned()])
-    };
+    let (program, mut command_args): (String, Vec<String>) =
+        if manifest.package.language == "rust" {
+            let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
+            let relative = Path::new("target").join("release").join(bin);
+            let executable = safe_package_path(&dir, &relative, "application.bin")?;
+            (executable.to_string_lossy().into_owned(), Vec::new())
+        } else if manifest.package.language == "native" {
+            let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
+            let executable = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
+            (executable.to_string_lossy().into_owned(), Vec::new())
+        } else {
+            let runtime = app.runtime.ok_or("application.runtime is required")?;
+            let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
+            let script = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
+            (runtime, vec![script.to_string_lossy().into_owned()])
+        };
     command_args.extend_from_slice(args);
     let status = Command::new(program).args(command_args).status().map_err(|e| e.to_string())?;
-    if !status.success() { return Err(format!("application exited with {status}")); }
+    if !status.success() {
+        return Err(format!("application exited with {status}"));
+    }
     Ok(())
 }
 fn download_package(spec: &str) -> Result<PathBuf, String> {
@@ -1343,6 +1381,37 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn package_entrypoint_rejects_parent_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().parent().unwrap().join("rdza-outside-entrypoint-test");
+        fs::write(&outside, b"outside").unwrap();
+        assert!(safe_package_path(dir.path(), Path::new("../rdza-outside-entrypoint-test"), "entrypoint").is_err());
+        fs::remove_file(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn package_entrypoint_rejects_symlink_escape() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().parent().unwrap().join("rdza-outside-symlink-test");
+        fs::write(&outside, b"outside").unwrap();
+        symlink(&outside, dir.path().join("escape")).unwrap();
+        assert!(safe_package_path(dir.path(), Path::new("escape"), "entrypoint").is_err());
+        fs::remove_file(outside).unwrap();
+    }
+
+    #[test]
+    fn package_entrypoint_accepts_regular_file_inside_package() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("app.py"), b"print('ok')").unwrap();
+        assert_eq!(
+            safe_package_path(dir.path(), Path::new("app.py"), "entrypoint").unwrap(),
+            fs::canonicalize(dir.path().join("app.py")).unwrap()
+        );
+    }
+
     #[test]
     fn tor_proxy_requires_remote_dns_socks5h() {
         assert!(valid_tor_proxy("socks5h://127.0.0.1:9050"));
