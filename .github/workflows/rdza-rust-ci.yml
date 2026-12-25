@@ -104,16 +104,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes nikto
-      - name: Validate target and scan
+      - name: Validate target
+        id: target
         env:
           RDZA_NIKTO_TARGET: ${{ inputs.nikto_target }}
         run: |
-          set -eu
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
           from urllib.parse import urlsplit
 
           raw = os.environ.get("RDZA_NIKTO_TARGET", "").strip()
+          if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+              raise SystemExit("Control characters are not allowed in the target")
           parsed = urlsplit(raw)
           if parsed.scheme not in ("http", "https"):
               raise SystemExit("Target must use http:// or https://")
@@ -129,23 +131,18 @@ jobs:
               raise SystemExit("Target port is outside the valid range")
           print(f"host={parsed.hostname}")
           print(f"port={port}")
-          print(f"ssl={'yes' if parsed.scheme == 'https' else 'no'}")
+          print(f"ssl={'true' if parsed.scheme == 'https' else 'false'}")
           print(f"root={parsed.path or '/'}")
           PY
-          # Values are emitted as GitHub step outputs by the validation script.
-          python3 - <<'PY' > /tmp/nikto-target.env
-          import os
-          from urllib.parse import urlsplit
-          u = urlsplit(os.environ["RDZA_NIKTO_TARGET"].strip())
-          port = u.port or (443 if u.scheme == "https" else 80)
-          print("NIKTO_HOST=" + u.hostname)
-          print("NIKTO_PORT=" + str(port))
-          print("NIKTO_SSL=" + ("1" if u.scheme == "https" else "0"))
-          print("NIKTO_ROOT=" + (u.path or "/"))
-          PY
-          . /tmp/nikto-target.env
+      - name: Run Nikto against authorized target
+        env:
+          NIKTO_HOST: ${{ steps.target.outputs.host }}
+          NIKTO_PORT: ${{ steps.target.outputs.port }}
+          NIKTO_SSL: ${{ steps.target.outputs.ssl }}
+          NIKTO_ROOT: ${{ steps.target.outputs.root }}
+        run: |
           args=(-host "$NIKTO_HOST" -port "$NIKTO_PORT" -output nikto-report.json -Format json)
-          if [ "$NIKTO_SSL" = "1" ]; then args+=(-ssl); fi
+          if [ "$NIKTO_SSL" = "true" ]; then args+=(-ssl); fi
           if [ "$NIKTO_ROOT" != "/" ]; then args+=(-root "$NIKTO_ROOT"); fi
           nikto "${args[@]}"
       - name: Store report
