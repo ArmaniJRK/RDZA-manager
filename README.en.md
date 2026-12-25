@@ -107,3 +107,26 @@ Rust dependencies are declared in `Cargo.toml`:
 RDZA verifies registry archive SHA-256, bounds downloads and decompression, validates archive paths and rejects symbolic/hard links. Installation is user-scoped in `~/.rdza`; `RDZA_HOME` changes the prefix. Cargo build scripts are not run unless `RDZA_ALLOW_PACKAGE_BUILD=1` is set explicitly.
 
 Publisher signatures, a complete lockfile, transactional rollback, reverse-dependency checks, dpkg/rpm integration and a GUI store are not implemented yet. Direct Git installs do not yet pin a commit or verify signatures.
+
+
+## Build subsystem and language packages
+
+`rdza build` / `rdza clean` support Cargo, CMake, Make, npm, Python, Gradle and Kotlin CLI (through `build.sh`). See [docs/rdza-build.md](docs/rdza-build.md).
+
+Imported communicator ports are isolated from the package-manager core:
+- `packages/communicator-kotlin` — pure Kotlin/JVM, JDK 17+ and kotlinc.
+- `packages/communicator-node` — Node.js >=18 and npm.
+- `translations/` — portable IR v1 and the working Python-to-JavaScript translator.
+
+Examples:
+```sh
+rdza build --dir packages/communicator-kotlin
+rdza build --dir packages/communicator-node
+rdza clean --dir packages/communicator-node
+node packages/communicator-node/src/main.js ksiazka
+(cd packages/communicator-node && npm test)
+(cd packages/communicator-kotlin && ./run-tests.sh)
+python3 -m unittest translations.tests.test_py2js translations.tests.test_translation_ir -v
+```
+
+We do not claim a complete translator for every C/Node/Python/Rust/Kotlin pair. Each additional direction needs a front end, backend and conformance tests. The imported ports do not include Android resources or device secrets.
