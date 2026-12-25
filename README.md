@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-COLA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C i natywne binaria.
+COLA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C, Ruby i natywne binaria.
 
 ## Budowanie i testy
 
@@ -82,7 +82,7 @@ name = "my-app"
 version = "1.0.0"
 description = "Example app"
 kind = "application" # library | application | plugin | runtime
-language = "rust"     # rust | python | node | kotlin | c | native
+language = "rust"     # rust | python | node | nodejs | kotlin | c | ruby | native
 
 [application]
 bin = "my-app"
@@ -178,3 +178,8 @@ Szczegóły: docs/odrdza.md.
 ## Szyfrowanie plików
 
 COLA ma wbudowane szyfrowanie plików w formacie age: `cola crypto encrypt PLIK` i `cola crypto decrypt PLIK.age`. Hasło jest pobierane bez wyświetlania na ekranie, pliki wyjściowe nie są nadpisywane, a na Unixie otrzymują uprawnienia `0600`. To szyfrowanie plików, niezależne od podpisywania indeksów pakietów Ed25519. Szczegóły: `docs/cola-crypto.md`.
+
+
+## Translacja i integracja wielojęzyczna
+
+COLA rejestruje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby. Każda trasa ma własną nazwę modułu `<źródło>2<cel>`. Sprawdź rejestr poleceniem `cola translate routes`; szczegóły architektury i zasady integracji bibliotek znajdują się w `docs/language-interop.md` oraz `translations/README.md`. Rejestr tras nie oznacza jeszcze, że wszystkie translatory są zaimplementowane — trasa jest produkcyjnie wspierana dopiero po dodaniu frontendu/parsera, mapowania semantyki, generatora/bindingu, testów zgodności i CI. Biblioteki zewnętrzne powinny być najpierw integrowane przez FFI/ABI, oficjalne bindingi lub WebAssembly, zamiast automatycznie przepisywane.

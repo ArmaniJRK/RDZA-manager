@@ -316,7 +316,7 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) {
         return Err(format!("unsupported package.kind: {}", m.package.kind));
     }
-    if !["rust", "python", "node", "kotlin", "c", "native"].contains(&m.package.language.as_str()) {
+    if !["rust", "python", "node", "nodejs", "kotlin", "c", "ruby", "native"].contains(&m.package.language.as_str()) {
         return Err(format!(
             "unsupported package.language: {}",
             m.package.language
