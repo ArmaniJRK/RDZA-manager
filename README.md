@@ -17,6 +17,9 @@ pkg update
 pkg install rust clang pkg-config liblzma git
 cargo build --release
 cargo test --all-targets
+./target/release/rdza doctor
+# pełny smoke test w Termux:
+bash scripts/termux-smoke.sh
 ```
 
 Na Ubuntu/Debian:
