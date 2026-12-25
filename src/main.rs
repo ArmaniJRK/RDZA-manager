@@ -104,7 +104,7 @@ fn target_for(arch: &str, os: &str) -> &'static str {
 fn host_target() -> &'static str { target_for(env::consts::ARCH, env::consts::OS) }
 fn default_kind() -> String { "library".into() }
 fn default_language() -> String { "rust".into() }
-fn fail(message: impl std::fmt::Display) -> ! { eprintln!("rdza: {message}"); process::exit(1); }
+fn fail(message: impl std::fmt::Display) -> ! { eprintln!("cola: {message}"); process::exit(1); }
 fn valid_name(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
 fn root() -> PathBuf {
     env::var_os("RDZA_HOME").map(PathBuf::from)
@@ -163,7 +163,7 @@ fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
     let mut config: toml::Value = fs::read_to_string(&path).ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
+    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
     if config.get("transport").is_none() {
         config.as_table_mut().unwrap().insert("transport".into(), toml::Value::Table(Default::default()));
     }
@@ -189,7 +189,7 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
             let proxy = args.get(1).map(String::as_str);
             set_tor_transport(true, proxy)?;
             let (_, proxy) = transport_tor_settings()?;
-            println!("Tor transport enabled for RDZA downloads via {proxy}. Ensure Tor is running.");
+            println!("Tor transport enabled for COLA downloads via {proxy}. Ensure Tor is running.");
             Ok(())
         }
         "off" | "disable" => {
@@ -204,7 +204,7 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
         }
         "test" => {
             let (enabled, _) = transport_tor_settings()?;
-            if !enabled { return Err("Tor transport is disabled; run rdza transport-tor on first".into()); }
+            if !enabled { return Err("Tor transport is disabled; run cola transport-tor on first".into()); }
             let response = client().get("https://check.torproject.org/api/ip").send()
                 .map_err(|e| format!("Tor connectivity test failed: {e}"))?
                 .error_for_status().map_err(|e| format!("Tor connectivity test HTTP error: {e}"))?;
@@ -221,7 +221,7 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
 }
 
 fn client() -> Client {
-    let mut builder = Client::builder().user_agent(concat!("rdza/", env!("CARGO_PKG_VERSION")));
+    let mut builder = Client::builder().user_agent(concat!("cola/", env!("CARGO_PKG_VERSION")));
     if let (true, proxy) = transport_tor_settings()
         .unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}")))
     {
@@ -363,7 +363,7 @@ fn verify_registry_index(_bytes: &[u8], wire: &RegistryIndexWire, repository: &s
         return if require_registry_signatures() {
             Err(format!("repository '{repository}' has an unsigned index; signatures are required"))
         } else {
-            eprintln!("rdza: warning: repository '{repository}' index is unsigned");
+            eprintln!("cola: warning: repository '{repository}' index is unsigned");
             Ok(())
         };
     };
@@ -409,7 +409,7 @@ fn fetch_index() -> Result<RegistryIndex, String> {
                 }
             }
             Err(error) => {
-                eprintln!("rdza: repository '{name}' unavailable: {error}");
+                eprintln!("cola: repository '{name}' unavailable: {error}");
                 errors.push(format!("{name}: {error}"));
             }
         }
@@ -577,7 +577,7 @@ impl TransactionLock {
         fs::create_dir_all(root()).map_err(|e| e.to_string())?;
         let path = root().join("install.lock");
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
-            .map_err(|e| format!("another RDZA transaction may be running ({}): {e}", path.display()))?;
+            .map_err(|e| format!("another COLA transaction may be running ({}): {e}", path.display()))?;
         use std::io::Write;
         writeln!(file, "pid={}", process::id()).map_err(|e| e.to_string())?;
         Ok(Self(path))
@@ -600,7 +600,7 @@ fn append_history(action: &str, packages: &[String]) -> Result<(), String> {
 
 fn show_history() -> Result<(), String> {
     let path = root().join("history.log");
-    if !path.exists() { println!("No RDZA history yet."); return Ok(()); }
+    if !path.exists() { println!("No COLA history yet."); return Ok(()); }
     let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     for line in text.lines() { println!("{line}"); }
     Ok(())
@@ -816,7 +816,7 @@ fn profile_command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "show" | "install" => {
-            let path = PathBuf::from(args.get(1).ok_or("usage: rdza profile show|install <FILE.toml>")?);
+            let path = PathBuf::from(args.get(1).ok_or("usage: cola profile show|install <FILE.toml>")?);
             let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let profile: PackageProfile = toml::from_str(&text).map_err(|e| format!("invalid profile: {e}"))?;
             if action == "show" {
@@ -876,7 +876,7 @@ fn key_command(args: &[String]) -> Result<(), String> {
     let mut config: toml::Value = fs::read_to_string(&path).ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
+    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
     if config.get("trusted_keys").is_none() {
         config.as_table_mut().unwrap().insert("trusted_keys".into(), toml::Value::Table(Default::default()));
     }
@@ -888,8 +888,8 @@ fn key_command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "add" => {
-            let id = args.get(1).ok_or("usage: rdza key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
-            let encoded = args.get(2).ok_or("usage: rdza key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
+            let id = args.get(1).ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
+            let encoded = args.get(2).ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
             if !valid_name(id) { return Err("invalid key id".into()); }
             let bytes = BASE64.decode(encoded).map_err(|e| format!("invalid base64 public key: {e}"))?;
             if bytes.len() != 32 { return Err("Ed25519 public key must decode to exactly 32 bytes".into()); }
@@ -903,7 +903,7 @@ fn key_command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "remove" | "rm" => {
-            let id = args.get(1).ok_or("usage: rdza key remove <KEY_ID>")?;
+            let id = args.get(1).ok_or("usage: cola key remove <KEY_ID>")?;
             let removed = config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
                 .ok_or("[trusted_keys] must be a TOML table")?.remove(id);
             if removed.is_none() { return Err(format!("trusted key not found: {id}")); }
@@ -923,7 +923,7 @@ fn repository_command(args: &[String]) -> Result<(), String> {
     let mut config: toml::Value = fs::read_to_string(&path).ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("RDZA config must be a TOML table".into()); }
+    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
     if config.get("registries").is_none() {
         let mut initial = toml::map::Map::new();
         let legacy = config.get("registry").and_then(toml::Value::as_str)
@@ -945,8 +945,8 @@ fn repository_command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "add" => {
-            let name = args.get(1).ok_or("usage: rdza repo add <NAME> <HTTPS_INDEX_URL>")?;
-            let url = args.get(2).ok_or("usage: rdza repo add <NAME> <HTTPS_INDEX_URL>")?;
+            let name = args.get(1).ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
+            let url = args.get(2).ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
             if !valid_name(name) { return Err("invalid repository name".into()); }
             if !url.starts_with("https://") { return Err("repository index URL must use HTTPS".into()); }
             config.get_mut("registries").and_then(toml::Value::as_table_mut)
@@ -959,7 +959,7 @@ fn repository_command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "remove" | "rm" => {
-            let name = args.get(1).ok_or("usage: rdza repo remove <NAME>")?;
+            let name = args.get(1).ok_or("usage: cola repo remove <NAME>")?;
             let removed = config.get_mut("registries").and_then(toml::Value::as_table_mut)
                 .ok_or("[registries] must be a TOML table")?.remove(name);
             if removed.is_none() { return Err(format!("repository not found: {name}")); }
@@ -1155,11 +1155,11 @@ pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
 
 fn doctor() -> Result<(), String> {
     let home = root();
-    fs::create_dir_all(&home).map_err(|e| format!("cannot create RDZA home {}: {e}", home.display()))?;
+    fs::create_dir_all(&home).map_err(|e| format!("cannot create COLA home {}: {e}", home.display()))?;
     let probe = home.join(".rdza-write-test");
-    fs::write(&probe, b"rdza").map_err(|e| format!("RDZA home is not writable: {e}"))?;
+    fs::write(&probe, b"rdza").map_err(|e| format!("COLA home is not writable: {e}"))?;
     fs::remove_file(&probe).map_err(|e| e.to_string())?;
-    println!("[ok] RDZA home: {}", home.display());
+    println!("[ok] COLA home: {}", home.display());
     if home.join("install.lock").exists() { println!("[warn] install.lock exists; a previous interrupted transaction may need manual review"); }
     match fetch_index() {
         Ok(index) => println!("[ok] registry reachable ({} releases)", index.packages.len()),
@@ -1201,7 +1201,7 @@ fn sync_lockfile() -> Result<(), String> {
     let project = env::current_dir().map_err(|e| e.to_string())?;
     let manifest = read_manifest(&project)?;
     let path = project.join("rdza.lock");
-    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}; run rdza lock first", path.display()))?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}; run cola lock first", path.display()))?;
     let lock: RdzaLockfile = toml::from_str(&text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
     if lock.manifest != manifest.package.name {
         return Err(format!("rdza.lock belongs to manifest '{}', not '{}'", lock.manifest, manifest.package.name));
@@ -1218,7 +1218,7 @@ fn sync_lockfile() -> Result<(), String> {
     let locked_index = RegistryIndex { packages: releases.clone() };
     for (name, requirement) in &manifest.dependencies {
         choose_version(&locked_index, name, requirement)
-            .map_err(|_| format!("rdza.lock is stale: it does not contain a compatible locked release for {name} {requirement}; run rdza lock"))?;
+            .map_err(|_| format!("rdza.lock is stale: it does not contain a compatible locked release for {name} {requirement}; run cola lock"))?;
     }
     let mut visiting = BTreeSet::new();
     let mut checked = BTreeSet::new();
@@ -1267,9 +1267,9 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  rdza init [KATALOG]\n  rdza install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  rdza remove|uninstall <PAKIET>\n  rdza update|upgrade [PAKIET]\n  rdza search <TEKST>\n  rdza info|show <PAKIET>\n  rdza list|ls\n  rdza refresh\n  rdza plan <PAKIET[@WERSJA]>\n  rdza tui                     # interaktywny menedżer pakietów\n  rdza download <PAKIET[@WERSJA]>\n  rdza outdated\n  rdza check\n  rdza doctor\n  rdza lock\n  rdza sync                      # install exact versions from rdza.lock\n  rdza history\n  rdza profile list|show|install <FILE>\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APLIKACJA> [ARGUMENTY...]\n  rdza registry\n  rdza repo list|add|remove\n  rdza key list|add|remove\n  rdza transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  rdza build [--system BACKEND] [--dir KATALOG]\n  rdza clean [--system BACKEND] [--dir KATALOG]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
-        println!("RDZA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  rdza init [DIR]\n  rdza install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  rdza remove|uninstall <PACKAGE>\n  rdza update|upgrade [PACKAGE]\n  rdza search <TEXT>\n  rdza info|show <PACKAGE>\n  rdza list|ls\n  rdza tui                     # interactive package manager\n  rdza download <PACKAGE[@VERSION]>\n  rdza outdated\n  rdza check\n  rdza freeze\n  rdza cache list|clean\n  rdza run <APP> [ARGS...]\n  rdza registry\n\nBUILDING:\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n  rdza odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
+        println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
 }
 fn main() {
@@ -1288,11 +1288,11 @@ fn main() {
             let manifest = dir.join("rdza.toml"); if manifest.exists() { fail("rdza.toml already exists"); }
             let candidate = dir.file_name().unwrap_or_default().to_string_lossy().replace(' ', "-");
             let name = if valid_name(&candidate) { candidate.as_str() } else { "my-package" };
-            let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A RDZA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
+            let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A COLA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
             fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("created_manifest", &manifest.display().to_string()));
         }
         "install" => {
-            let source = rest.first().unwrap_or_else(|| fail("usage: rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
+            let source = rest.first().unwrap_or_else(|| fail("usage: cola install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
             let result = (|| -> Result<(), String> {
                 if Path::new(source).is_dir() {
@@ -1317,7 +1317,7 @@ fn main() {
             result.unwrap_or_else(|e| fail(e));
         }
         "remove" | "uninstall" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza remove <NAME>"));
+            let name = rest.first().unwrap_or_else(|| fail("usage: cola remove <NAME>"));
             if !valid_name(name) { fail("invalid package name"); }
             remove_transaction(name).unwrap_or_else(|e| fail(e));
             println!("{}", i18n::tr("removed", name));
@@ -1328,14 +1328,14 @@ fn main() {
             Err(e) => fail(e),
         },
         "search" => {
-            let query = rest.join(" ").to_lowercase(); if query.is_empty() { fail("usage: rdza search <TEXT>"); }
+            let query = rest.join(" ").to_lowercase(); if query.is_empty() { fail("usage: cola search <TEXT>"); }
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             let mut found: Vec<_> = idx.packages.iter().filter(|p| format!("{} {} {}",p.name,p.version,p.description).to_lowercase().contains(&query)).collect();
             found.sort_by(|a,b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
             for p in found { println!("{} {}  {}",p.name,p.version,p.url); }
         }
         "info" | "show" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza info <NAME>"));
+            let name = rest.first().unwrap_or_else(|| fail("usage: cola info <NAME>"));
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
         }
@@ -1343,12 +1343,12 @@ fn main() {
         "repo" => repository_command(&rest).unwrap_or_else(|e| fail(e)),
         "key" => key_command(&rest).unwrap_or_else(|e| fail(e)),
         "download" => {
-            let spec = rest.first().unwrap_or_else(|| fail("usage: rdza download <PACKAGE[@VERSION]>"));
+            let spec = rest.first().unwrap_or_else(|| fail("usage: cola download <PACKAGE[@VERSION]>"));
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
             println!("Downloaded to {}", path.display());
         }
         "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),
-        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: rdza plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
+        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: cola plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
@@ -1362,7 +1362,7 @@ fn main() {
         }
         "cache" => cache_command(&rest).unwrap_or_else(|e| fail(e)),
         "run" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: rdza run <APP> [ARGS...]"));
+            let name = rest.first().unwrap_or_else(|| fail("usage: cola run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));
         }
         "update" | "upgrade" => {
