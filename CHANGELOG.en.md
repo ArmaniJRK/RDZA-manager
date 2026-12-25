@@ -5,6 +5,13 @@ All notable changes to RDZA are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `rdza doctor` command to diagnose build tools, liblzma, and optional application runtimes.
+- `scripts/termux-smoke.sh` to validate the environment and run checks directly inside Termux.
+
+### Security / CI
+- Pinned GitHub Actions to full commit SHAs.
+
+### Added
 - Local archive installation for `.tar`, `.tar.gz`, `.tar.xz` and `.tar.zst`.
 - Import of `.deb` packages into RDZA's private storage, including Debian control metadata and gzip, xz or zstd data archives.
 - Limits for downloads, decompression, archive entry counts and local directory copies.
