@@ -593,27 +593,33 @@ fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<S
     if dest.exists() { return Ok(()); }
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || sha256(&bytes) != expected { return Err(format!("SHA-256 verification failed for {} {}", release.name, release.version)); }
+    if sha256(&bytes) != expected { return Err(format!("SHA-256 verification failed for {} {}", release.name, release.version)); }
     let temp = temp_dir(&release.name)?;
-    unpack_archive(&bytes, &temp)?;
-    let manifest = read_manifest(&temp)?;
-    if manifest.package.name != release.name || manifest.package.version != release.version {
-        let _ = fs::remove_dir_all(&temp); return Err("registry metadata does not match package manifest".into());
-    }
-    install_local(&temp, visiting, Some(index))?;
+    let result = (|| -> Result<(), String> {
+        unpack_archive(&bytes, &temp)?;
+        let manifest = read_manifest(&temp)?;
+        if manifest.package.name != release.name || manifest.package.version != release.version {
+            return Err("registry metadata does not match package manifest".into());
+        }
+        install_local(&temp, visiting, Some(index))
+    })();
     let _ = fs::remove_dir_all(&temp);
-    Ok(())
+    result
 }
 fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String> {
     valid_https_url(url).map_err(|_| "Git package sources must use HTTPS without embedded credentials".to_string())?;
     let temp = temp_dir("git-package")?;
-    let status = Command::new("git").args(["-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "-c", "protocol.ssh.allow=never",
-        "clone", "--depth", "1", "--no-recurse-submodules", url, temp.to_str().ok_or("invalid temporary path")?]).status()
-        .map_err(|e| format!("cannot start git: {e}"))?;
-    if !status.success() { return Err("git clone failed".into()); }
-    let index = fetch_index().ok();
-    let result = install_local(&temp, visiting, index.as_ref());
-    let _ = fs::remove_dir_all(&temp); result
+    let result = (|| -> Result<(), String> {
+        let status = Command::new("git").args(["-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never",
+            "-c", "protocol.ssh.allow=never", "-c", "http.followRedirects=false", "clone", "--depth", "1",
+            "--no-recurse-submodules", url, temp.to_str().ok_or("invalid temporary path")?])
+            .status().map_err(|e| format!("cannot start git: {e}"))?;
+        if !status.success() { return Err("git clone failed".into()); }
+        let index = fetch_index().ok();
+        install_local(&temp, visiting, index.as_ref())
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
 }
 fn resolve_app_entrypoint(package_dir: &Path, entrypoint: &str) -> Result<PathBuf, String> {
     let relative = valid_relative_entrypoint(entrypoint)?;
