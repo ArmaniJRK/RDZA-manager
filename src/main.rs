@@ -1384,7 +1384,8 @@ mod tests {
     #[test]
     fn package_entrypoint_rejects_parent_traversal() {
         let dir = tempfile::tempdir().unwrap();
-        let outside = dir.path().parent().unwrap().join("rdza-outside-entrypoint-test");
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside = outside_dir.path().join("outside");
         fs::write(&outside, b"outside").unwrap();
         assert!(safe_package_path(dir.path(), Path::new("../rdza-outside-entrypoint-test"), "entrypoint").is_err());
         fs::remove_file(outside).unwrap();
@@ -1395,7 +1396,8 @@ mod tests {
     fn package_entrypoint_rejects_symlink_escape() {
         use std::os::unix::fs::symlink;
         let dir = tempfile::tempdir().unwrap();
-        let outside = dir.path().parent().unwrap().join("rdza-outside-symlink-test");
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside = outside_dir.path().join("outside");
         fs::write(&outside, b"outside").unwrap();
         symlink(&outside, dir.path().join("escape")).unwrap();
         assert!(safe_package_path(dir.path(), Path::new("escape"), "entrypoint").is_err());
