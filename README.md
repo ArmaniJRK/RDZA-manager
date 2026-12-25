@@ -98,3 +98,24 @@ system = "cmake" # auto | cargo | cmake | make | npm | python | gradle
 ```
 
 Moduł nie instaluje automatycznie zewnętrznych toolchainów. Wymagane narzędzie (np. `cmake`, `make`, `cargo`, `npm` lub `gradle`) musi być dostępne w systemie.
+
+
+## Format manifestu OdRdza
+
+Nowe pakiety używają pliku `OdRdza.rdza` (składnia TOML). Zawiera on metadane pakietu, zależności, konfigurację aplikacji i backend budowania. Starszy `rdza.toml` pozostaje obsługiwany dla zgodności; nowy plik ma pierwszeństwo.
+
+```toml
+[package]
+name = "my-app"
+version = "1.0.0"
+kind = "application"
+language = "rust"
+
+[dependencies]
+some-library = "^1.2"
+
+[build]
+system = "cargo"
+```
+
+Utwórz manifest poleceniem `rdza init [KATALOG]`. Język pomocy wybiera zmienna `RDZA_LANG=pl` lub `RDZA_LANG=en`.

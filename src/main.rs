@@ -97,7 +97,7 @@ fn client() -> Client { Client::builder().user_agent(concat!("rdza/", env!("CARG
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let manifest_path = odrdza::manifest_path(path);
     let text = fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-    let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
+    let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid OdRdza manifest: {e}"))?;
     if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
     Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) { return Err(format!("unsupported package.kind: {}", m.package.kind)); }
@@ -286,7 +286,11 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 fn usage() {
-    println!("rdza 0.3.0 — Rust package & application manager\n\nUSAGE:\n  rdza init [DIR]\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\n  rdza update [PACKAGE]\n  rdza remove <NAME>\n  rdza list\n  rdza search <TEXT>\n  rdza info <NAME>\n  rdza run <APP> [ARGS...]\n  rdza registry\n  rdza build [--system BACKEND] [--dir DIR]\n  rdza clean [--system BACKEND] [--dir DIR]\n\nRegistry index format: {{\"packages\":[{{\"name\":\"demo\",\"version\":\"1.0.0\",\"url\":\"https://...tar.gz\",\"sha256\":\"64-hex-digits\"}}]}}");
+    if odrdza::language() == "pl" {
+        println!("RDZA 0.3.0 — menedżer pakietów i aplikacji\\n\\nUŻYCIE:\\n  rdza init [KATALOG]\\n  rdza install <ŚCIEŻKA|GIT_URL|PAKIET[@WERSJA]>\\n  rdza update [PAKIET]\\n  rdza remove <NAZWA>\\n  rdza list\\n  rdza search <TEKST>\\n  rdza info <NAZWA>\\n  rdza run <APLIKACJA> [ARGUMENTY...]\\n  rdza registry\\n  rdza build [--system BACKEND] [--dir KATALOG]\\n  rdza clean [--system BACKEND] [--dir KATALOG]\\n\\nManifest: OdRdza.rdza (rdza.toml nadal jest obsługiwany).");
+    } else {
+        println!("RDZA 0.3.0 — Rust package & application manager\\n\\nUSAGE:\\n  rdza init [DIR]\\n  rdza install <PATH|GIT_URL|PACKAGE[@VERSION]>\\n  rdza update [PACKAGE]\\n  rdza remove <NAME>\\n  rdza list\\n  rdza search <TEXT>\\n  rdza info <NAME>\\n  rdza run <APP> [ARGS...]\\n  rdza registry\\n  rdza build [--system BACKEND] [--dir DIR]\\n  rdza clean [--system BACKEND] [--dir DIR]\\n\\nManifest: OdRdza.rdza (legacy rdza.toml is supported).");
+    }
 }
 fn main() {
     let mut args = env::args().skip(1); let Some(cmd) = args.next() else { usage(); return; };
