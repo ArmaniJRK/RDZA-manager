@@ -150,7 +150,7 @@ fn emit(stmts: &[Stmt], target: Lang) -> String {
                     Lang::Node => format!("console.log({v});"),
                     Lang::Rust => format!("println!(\"{{}}\", {v});"),
                     Lang::Kotlin => format!("println({v})"),
-                    Lang::C => if v.starts_with('"') { format!("printf(\"%s\\n\", {v});") } else { format!("printf(\"%d\\n\", {v});") },
+                    Lang::C => if v.starts_with('"') { format!("printf(\"%s\n\", {v});") } else { format!("printf(\"%d\n\", {v});") },
                 }
             }
             Stmt::Return(v) => match (target, v) {
@@ -232,11 +232,11 @@ mod tests {
     #[test]
     fn every_language_pair_has_a_registered_translation_path() {
         let samples = [
-            (Lang::C, "int value = 5;\\nprintf(\"ready\");"),
-            (Lang::Node, "let value = 5;\\nconsole.log(value);"),
-            (Lang::Python, "value = 5\\nprint(value)"),
-            (Lang::Rust, "let mut value = 5;\\nprintln!(value);"),
-            (Lang::Kotlin, "var value = 5\\nprintln(value)"),
+            (Lang::C, "int value = 5;\nprintf(\"ready\");"),
+            (Lang::Node, "let value = 5;\nconsole.log(value);"),
+            (Lang::Python, "value = 5\nprint(value)"),
+            (Lang::Rust, "let mut value = 5;\nprintln!(value);"),
+            (Lang::Kotlin, "var value = 5\nprintln(value)"),
         ];
         for (source, text) in samples {
             let ir = parse(text, source).unwrap();
