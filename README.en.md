@@ -11,6 +11,12 @@ cargo test
 cargo build --release
 ```
 
+## Rust-first architecture and Android
+
+Rust is the primary implementation language for COLA, RDZA and OdRdza. Other languages are supported through interoperability and migration adapters; they are not equal implementation languages for the core. Kotlin is an important Android interoperability and competition target: the goal is to make Rust a first-class option for Android application logic.
+
+The target RDZA/OdRdza APK workflow compiles Rust for selected Android ABIs with the Android NDK, integrates through JNI/NativeActivity, adds the manifest and resources, then packages, aligns, signs and verifies the APK using Android SDK tools. Kotlin/Java may serve as a thin bridge to platform APIs. This is the target architecture; full support still requires the complete backend, ABI and packaging tests, signature verification and CI.
+
 ## Language translation
 
 ```sh
