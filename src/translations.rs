@@ -24,7 +24,7 @@ pub const PORTS: &[Port] = &[
     Port { source: "nodejs", target: "ruby", module: "nodejs2ruby", status: "planned" },
     Port { source: "python", target: "c", module: "python2c", status: "planned" },
     Port { source: "python", target: "nodejs", module: "python2nodejs", status: "planned" },
-    Port { source: "python", target: "rust", module: "python2rust", status: "planned" },
+    Port { source: "python", target: "rust", module: "python2rust", status: "experimental" },
     Port { source: "python", target: "kotlin", module: "python2kotlin", status: "planned" },
     Port { source: "python", target: "ruby", module: "python2ruby", status: "planned" },
     Port { source: "rust", target: "c", module: "rust2c", status: "planned" },
@@ -66,6 +66,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("Route status 'planned' means no production translator is available yet.");
             Ok(())
         }
+        "python2rust" => {
+            let input = args.get(1).ok_or("usage: cola translate python2rust <INPUT.py> [OUTPUT.rs]")?;
+            let output = args.get(2).map(std::path::Path::new);
+            if args.len() > 3 { return Err("too many arguments; usage: cola translate python2rust <INPUT.py> [OUTPUT.rs]".into()); }
+            crate::translation_ir::translate_file(std::path::Path::new(input), output)
+        }
         "plan" => {
             let source = args.get(1).ok_or("usage: cola translate plan <SOURCE> <TARGET>")?;
             let target = args.get(2).ok_or("usage: cola translate plan <SOURCE> <TARGET>")?;
@@ -77,7 +83,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("Translation route: {} -> {}", port.source, port.target);
             println!("Adapter module: {}", port.module);
             println!("Status: {}", port.status);
-            Err(format!("{} is registered but not implemented; COLA will not pretend to translate code or silently alter program semantics", port.module))
+            if port.status == "experimental" { println!("Adapter is experimental. Run: cola translate {} <INPUT.py> [OUTPUT.rs]", port.module); Ok(()) } else { Err(format!("{} is registered but not implemented; COLA will not pretend to translate code or silently alter program semantics", port.module)) }
         }
         "help" | "--help" | "-h" => {
             println!("COLA translation commands:\n  cola translate routes\n  cola translate plan <SOURCE> <TARGET>\nLanguages: {}", LANGUAGES.join(", "));

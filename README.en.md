@@ -183,3 +183,8 @@ COLA includes age-format file encryption: `cola crypto encrypt FILE` and `cola c
 ## Cross-language translation and library interoperability
 
 COLA registers 30 directional routes among C, Node.js, Python, Rust, Kotlin and Ruby. Each route has its own `<source>2<target>` module name. Inspect the registry with `cola translate routes`. See `docs/language-interop.md` and `translations/README.md` for the architecture and library integration policy. The route inventory does not mean all translators are implemented: a route becomes production-supported only after its parser/frontend, semantic mapping, target emitter/binding, dependency and license handling, conformance tests and CI coverage are in place. Prefer FFI/ABI, official bindings or WebAssembly to rewriting third-party libraries.
+
+
+## First executable port: Python to Rust
+
+Status: experimental and deliberately limited. Run `cola translate python2rust input.py` (stdout) or `cola translate python2rust input.py output.rs`. The current subset supports one typed function, annotated parameters and return type (`int` → `i64`, `bool` → `bool`), one `return` statement, literals, names, parentheses, unary minus and integer `+`, `-`, `*`. Unsupported constructs are rejected. See `docs/first-adapter.md`.

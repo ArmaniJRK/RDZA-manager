@@ -183,3 +183,8 @@ COLA ma wbudowane szyfrowanie plików w formacie age: `cola crypto encrypt PLIK`
 ## Translacja i integracja wielojęzyczna
 
 COLA rejestruje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby. Każda trasa ma własną nazwę modułu `<źródło>2<cel>`. Sprawdź rejestr poleceniem `cola translate routes`; szczegóły architektury i zasady integracji bibliotek znajdują się w `docs/language-interop.md` oraz `translations/README.md`. Rejestr tras nie oznacza jeszcze, że wszystkie translatory są zaimplementowane — trasa jest produkcyjnie wspierana dopiero po dodaniu frontendu/parsera, mapowania semantyki, generatora/bindingu, testów zgodności i CI. Biblioteki zewnętrzne powinny być najpierw integrowane przez FFI/ABI, oficjalne bindingi lub WebAssembly, zamiast automatycznie przepisywane.
+
+
+## Pierwszy działający port: Python → Rust
+
+Status: eksperymentalny, z ograniczonym i jawnie opisanym zakresem. Polecenia: `cola translate python2rust wejscie.py` (wynik na stdout) albo `cola translate python2rust wejscie.py wynik.rs`. Obsługiwany jest jeden typowany funkcją plik: jawnie typowane parametry i wynik (`int` → `i64`, `bool` → `bool`), pojedyncza instrukcja `return`, literały, nazwy, nawiasy, minus jednoargumentowy oraz działania całkowitoliczbowe `+`, `-`, `*`. Nieobsługiwane konstrukcje są odrzucane. Szczegóły: `docs/first-adapter.md`.

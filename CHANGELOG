@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Dodano eksperymentalny, wykonywalny port Python → Rust oparty na typowanym IR; obsługuje jawnie typowaną pojedynczą funkcję i ograniczone wyrażenia arytmetyczne, odrzucając nieobsługiwane konstrukcje.
 - Dodano rejestr 30 kierunkowych tras translacji dla C, Node.js, Python, Rust, Kotlin i Ruby oraz polecenia `cola translate routes` / `cola translate plan`.
 - Dodano dokumentację architektury translacji i integracji bibliotek; trasy pozostają eksperymentalnie zaplanowane do czasu wdrożenia parserów, mapowania semantyki, generatorów i testów zgodności.
 - Dodano obsługę identyfikatorów języka Ruby i Node.js w manifestach pakietów.
