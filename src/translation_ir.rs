@@ -24,7 +24,7 @@ impl BinaryOp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Expr { Integer(i64), Boolean(bool), Name(String), Neg(Box<Expr>), Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> } }
+enum Expr { Integer(i64), Boolean(bool), Name(String), Neg(Box<Expr>), Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> }, Conditional { condition: Box<Expr>, then_value: Box<Expr>, else_value: Box<Expr> } }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Parameter { name: String, ty: Type }
@@ -148,10 +148,27 @@ fn parse_function(source: &str) -> Result<Function, String> {
             params.push(Parameter { name: param_name.into(), ty });
         }
     }
-    let body_line = lines[1];
-    if !body_line.chars().next().is_some_and(char::is_whitespace) { return Err("function body must be indented".into()); }
-    let expression = body_line.trim().strip_prefix("return ").ok_or("only a single 'return <expression>' statement is supported in this adapter version")?;
-    let body = ExprParser::new(expression)?.finish()?;
+    let body = if lines.len() == 2 {
+        let body_line = lines[1];
+        if !body_line.starts_with("    ") { return Err("function body must use four spaces of indentation".into()); }
+        let expression = body_line.trim().strip_prefix("return ").ok_or("expected 'return <expression>'")?;
+        ExprParser::new(expression)?.finish()?
+    } else if lines.len() == 5 {
+        let condition_text = lines[1].strip_prefix("    if ").and_then(|line| line.strip_suffix(':'))
+            .ok_or("conditional form must be: four spaces, 'if <bool expression>:'")?;
+        let then_text = lines[2].strip_prefix("        return ")
+            .ok_or("the 'if' branch must contain an eight-space-indented return")?;
+        if lines[3] != "    else:" { return Err("conditional form requires an aligned 'else:' branch".into()); }
+        let else_text = lines[4].strip_prefix("        return ")
+            .ok_or("the 'else' branch must contain an eight-space-indented return")?;
+        Expr::Conditional {
+            condition: Box::new(ExprParser::new(condition_text)?.finish()?),
+            then_value: Box::new(ExprParser::new(then_text)?.finish()?),
+            else_value: Box::new(ExprParser::new(else_text)?.finish()?),
+        }
+    } else {
+        return Err("supported function bodies are one return statement or an if/else with one return in each branch".into());
+    };
     let actual = infer_type(&body, &known)?;
     if actual != return_type { return Err(format!("return type mismatch: expression is {}, function declares {}", actual.rust(), return_type.rust())); }
     Ok(Function { name: name.into(), params, return_type, body })
@@ -173,6 +190,17 @@ fn infer_type(expr: &Expr, params: &BTreeMap<String, Type>) -> Result<Type, Stri
             if lhs != rhs || lhs != Type::I64 { return Err("arithmetic operators currently require int operands on both sides".into()); }
             Ok(Type::I64)
         }
+        Expr::Conditional { condition, then_value, else_value } => {
+            if infer_type(condition, params)? != Type::Bool {
+                return Err("if condition must have bool type".into());
+            }
+            let then_type = infer_type(then_value, params)?;
+            let else_type = infer_type(else_value, params)?;
+            if then_type != else_type {
+                return Err("if/else branches must return the same type".into());
+            }
+            Ok(then_type)
+        }
     }
 }
 
@@ -183,6 +211,8 @@ fn emit_expr(expr: &Expr) -> String {
         Expr::Name(name) => name.clone(),
         Expr::Neg(value) => format!("(-{})", emit_expr(value)),
         Expr::Binary { op, left, right } => format!("({} {} {})", emit_expr(left), op.rust(), emit_expr(right)),
+        Expr::Conditional { condition, then_value, else_value } =>
+            format!("if {} {{ {} }} else {{ {} }}", emit_expr(condition), emit_expr(then_value), emit_expr(else_value)),
     }
 }
 
@@ -225,6 +255,25 @@ mod tests {
     fn translates_boolean_identity_function() {
         let output = python_to_rust("def ready(value: bool) -> bool:\n    return value\n").unwrap();
         assert!(output.contains("pub fn ready(value: bool) -> bool"));
+    }
+
+    #[test]
+    fn translates_if_else_with_typed_return_branches() {
+        let input = "def choose(flag: bool, left: int, right: int) -> int:\n    if flag:\n        return left\n    else:\n        return right\n";
+        let output = python_to_rust(input).unwrap();
+        assert!(output.contains("if flag { left } else { right }"));
+    }
+
+    #[test]
+    fn rejects_if_else_with_mismatched_branch_types() {
+        let input = "def choose(flag: bool, value: int) -> int:\n    if flag:\n        return value\n    else:\n        return True\n";
+        assert!(python_to_rust(input).unwrap_err().contains("if/else branches must return the same type"));
+    }
+
+    #[test]
+    fn rejects_non_boolean_if_conditions() {
+        let input = "def choose(flag: int, left: int, right: int) -> int:\n    if flag:\n        return left\n    else:\n        return right\n";
+        assert!(python_to_rust(input).unwrap_err().contains("if condition must have bool type"));
     }
 
     #[test]
