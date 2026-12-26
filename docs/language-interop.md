@@ -1,5 +1,28 @@
 # Language translation and library interoperability architecture
 
+## Rust-first product architecture
+
+Rust is the primary implementation and systems language across COLA, RDZA and OdRdza. The other language ports are interoperability and migration paths; they do not make the implementation languages equal peers and must not displace Rust as the default.
+
+- Core package-manager logic, orchestration, build tooling, security-sensitive components and native application logic should be implemented in Rust by default.
+- Kotlin is an Android interoperability/competition target: the goal is to let developers build Android application logic in Rust and reuse Rust libraries, rather than requiring Kotlin as the primary application language.
+- C, Node.js, Python, Kotlin and Ruby adapters exist to reuse existing code and libraries, migrate projects, or interoperate with their runtimes. They are not alternate implementations of the COLA/RDZA core.
+- Prefer calling or binding an existing library over translating it. When source translation is needed, Rust is the preferred target for supported migration paths unless a project explicitly requests another target.
+
+## Android APK build direction
+
+RDZA/OdRdza should provide a reproducible Rust-first Android APK pipeline. Rust compiles the application code for Android targets; RDZA resolves and locks Rust crates and toolchains; OdRdza orchestrates the declared build and packaging steps. The Android SDK/NDK and packaging/signing tools remain required platform toolchains rather than being replaced by Rust.
+
+The intended pipeline is:
+1. Validate the Android application manifest, package ID, version, resources and requested ABIs.
+2. Resolve and lock Rust dependencies and the Android Rust targets/toolchain.
+3. Compile Rust for the selected Android ABIs (for example `aarch64-linux-android`), using the Android NDK linker and an explicit JNI or NativeActivity integration boundary.
+4. Assemble Android resources, manifest, native libraries and any Java/Kotlin bridge code needed by Android APIs.
+5. Package, align and sign the APK with the Android SDK build-tools; keep signing keys outside the repository and never expose them in logs.
+6. Verify APK contents, ABI coverage, signature and SHA-256; publish the artifact with reproducible build metadata.
+
+Kotlin/Java may remain as a thin Android framework bridge where platform APIs or ecosystem tooling require it, but the default application/business logic should remain Rust. This section defines the target architecture; do not claim the complete APK pipeline is implemented until its build backend, fixtures, device/emulator tests and CI jobs exist.
+
 ## Responsibilities
 
 - **COLA**: user-facing orchestration, route selection, diagnostics, dependency resolution, provenance and cache management.
