@@ -188,3 +188,5 @@ COLA rejestruje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotli
 ## Pierwszy działający port: Python → Rust
 
 Status: eksperymentalny, z ograniczonym i jawnie opisanym zakresem. Polecenia: `cola translate python2rust wejscie.py` (wynik na stdout) albo `cola translate python2rust wejscie.py wynik.rs`. Obsługiwany jest jeden typowany funkcją plik: jawnie typowane parametry i wynik (`int` → `i64`, `bool` → `bool`), pojedyncza instrukcja `return`, literały, nazwy, nawiasy, minus jednoargumentowy oraz działania całkowitoliczbowe `+`, `-`, `*`. Nieobsługiwane konstrukcje są odrzucane. Szczegóły: `docs/first-adapter.md`.
+
+Ograniczenie semantyczne: Pythonowe `int` ma dowolną precyzję, a ten adapter mapuje je na Rust `i64`. Nie zachowuje więc obliczeń poza zakresem 64-bitowym ani semantyki liczb nieograniczonych. Trasa pozostaje eksperymentalna; nie używać jej do kodu wymagającego dowolnej precyzji.

@@ -188,3 +188,5 @@ COLA registers 30 directional routes among C, Node.js, Python, Rust, Kotlin and 
 ## First executable port: Python to Rust
 
 Status: experimental and deliberately limited. Run `cola translate python2rust input.py` (stdout) or `cola translate python2rust input.py output.rs`. The current subset supports one typed function, annotated parameters and return type (`int` → `i64`, `bool` → `bool`), one `return` statement, literals, names, parentheses, unary minus and integer `+`, `-`, `*`. Unsupported constructs are rejected. See `docs/first-adapter.md`.
+
+Semantic limitation: Python `int` is arbitrary precision, while this adapter maps it to Rust `i64`. It does not preserve calculations outside the signed 64-bit range or unbounded integer semantics. The route therefore remains experimental and must not be used where arbitrary precision is required.

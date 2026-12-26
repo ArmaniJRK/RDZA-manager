@@ -36,9 +36,17 @@ struct Function { name: String, params: Vec<Parameter>, return_type: Type, body:
 enum Token { Integer(i64), Ident(String), Plus, Minus, Star, LeftParen, RightParen }
 
 fn valid_ident(value: &str) -> bool {
+    const RUST_KEYWORDS: &[&str] = &[
+        "as", "break", "const", "continue", "crate", "else", "enum", "extern",
+        "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
+        "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
+        "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+        "async", "await", "dyn",
+    ];
     let mut chars = value.chars();
     matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
         && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+        && !RUST_KEYWORDS.contains(&value)
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
@@ -234,5 +242,10 @@ mod tests {
     #[test]
     fn rejects_trailing_expression_tokens() {
         assert!(python_to_rust("def bad(a: int) -> int:\\n    return a 3\\n").is_err());
+    }
+
+    #[test]
+    fn rejects_names_that_would_be_rust_keywords() {
+        assert!(python_to_rust("def match(value: int) -> int:\\n    return value\\n").unwrap_err().contains("invalid Python function name"));
     }
 }

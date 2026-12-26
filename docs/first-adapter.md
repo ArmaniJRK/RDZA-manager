@@ -6,7 +6,7 @@ Status: experimental, deliberately limited.
 
 - One function per input file.
 - Explicit type annotations on every parameter and the return value.
-- Types: Python `int` (mapped to Rust `i64`) and `bool`.
+- Types: Python `int` (mapped to Rust `i64`) and `bool`. Integer values must fit in the Rust `i64` range; Python arbitrary-precision integer behavior is not preserved.
 - One indented `return` statement.
 - Expressions: integer/boolean literals, parameter names, parentheses, unary minus, and integer `+`, `-`, `*` with normal precedence.
 
@@ -17,8 +17,12 @@ cola translate python2rust input.py
 cola translate python2rust input.py output.rs
 ```
 
-The adapter refuses to overwrite an existing output file. Without an output path it writes generated Rust to stdout. Generated code is marked experimental and must be reviewed and compiled/tested before use.
+The adapter refuses to overwrite an existing output file. Without an output path it writes generated Rust to stdout. Generated code is marked experimental and must be reviewed and compiled/tested before use. Rust reserved keywords are rejected as generated identifiers.
 
 ## Explicit non-support
 
 Imports, classes, decorators, loops, conditionals, assignments, multiple statements, async code, dynamic typing, floats, strings, collections, exceptions, reflection, Python runtime/library APIs and multi-function modules are not translated by this first vertical slice. The adapter reports unsupported constructs rather than silently dropping behavior. This is not yet a general Python compiler or a claim of full Python-to-Rust compatibility.
+
+## Semantic limitations
+
+Python integers are arbitrary precision while this adapter maps `int` to Rust `i64`. It therefore does not preserve behavior for values outside the signed 64-bit range, nor Python's unbounded integer arithmetic. This limitation is why the route remains experimental. Do not use it for production code requiring arbitrary-precision integer semantics.
