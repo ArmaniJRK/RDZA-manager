@@ -1,10 +1,10 @@
-mod translation_ir;
-mod translations;
 mod audit;
 mod build;
 mod crypto;
 mod i18n;
 mod odrdza;
+mod translation_ir;
+mod translations;
 mod tui;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -317,7 +317,11 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) {
         return Err(format!("unsupported package.kind: {}", m.package.kind));
     }
-    if !["rust", "python", "node", "nodejs", "kotlin", "c", "ruby", "native"].contains(&m.package.language.as_str()) {
+    if ![
+        "rust", "python", "node", "nodejs", "kotlin", "c", "ruby", "native",
+    ]
+    .contains(&m.package.language.as_str())
+    {
         return Err(format!(
             "unsupported package.language: {}",
             m.package.language
@@ -1859,6 +1863,7 @@ fn main() {
         usage();
         return;
     };
+    let cmd = cmd.to_ascii_lowercase();
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
         "--help" | "-h" | "help" => usage(),

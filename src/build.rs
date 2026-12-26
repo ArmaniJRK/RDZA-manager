@@ -46,7 +46,11 @@ fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, Strin
     if let Some(name) = choice {
         return match name.as_str() {
             "auto" => detect_backend(root, None),
-            "odrdza" => if root.join("OdRdza.rdza").is_file() { Ok(Backend::OdRdza) } else { Err("OdRdza backend selected but OdRdza.rdza is missing".into()) },
+            "odrdza" => if crate::odrdza::descriptor_path(root).is_some() {
+                Ok(Backend::OdRdza)
+            } else {
+                Err("OdRdza backend selected but its descriptor is missing".into())
+            },
             "cargo" => Ok(Backend::Cargo),
             "cmake" => Ok(Backend::Cmake),
             "make" => Ok(Backend::Make),
@@ -56,7 +60,7 @@ fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, Strin
             other => Err(format!("unknown build system '{other}' (supported: auto, odrdza, cargo, cmake, make, npm, python, gradle)")),
         };
     }
-    if root.join("OdRdza.rdza").is_file() {
+    if crate::odrdza::descriptor_path(root).is_some() {
         return Ok(Backend::OdRdza);
     }
     if root.join("Cargo.toml").is_file() {
@@ -352,6 +356,43 @@ steps = [{ program = "cargo" }]"#,
         .unwrap();
         assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
     }
+    #[test]
+    fn detects_odrdza_descriptor_aliases() {
+        for name in ["OdRdza.rdz", "OdRdza.rsni"] {
+            let d = tempfile::tempdir().unwrap();
+            fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
+            fs::write(
+                d.path().join(name),
+                r#"[build]
+steps = [{ program = "cargo" }]"#,
+            )
+            .unwrap();
+            assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
+            assert_eq!(
+                crate::odrdza::descriptor_path(d.path())
+                    .unwrap()
+                    .file_name()
+                    .unwrap(),
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn rdza_descriptor_has_priority_over_aliases() {
+        let d = tempfile::tempdir().unwrap();
+        for name in ["OdRdza.rdza", "OdRdza.rdz", "OdRdza.rsni"] {
+            fs::write(d.path().join(name), "[build]\\nsteps = []").unwrap();
+        }
+        assert_eq!(
+            crate::odrdza::descriptor_path(d.path())
+                .unwrap()
+                .file_name()
+                .unwrap(),
+            "OdRdza.rdza"
+        );
+    }
+
     #[test]
     fn rejects_unknown_backend() {
         let d = tempfile::tempdir().unwrap();
