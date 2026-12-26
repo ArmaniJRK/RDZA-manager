@@ -1,208 +1,184 @@
-# RDZA — menedżer pakietów i aplikacji
+# RDZA — menedżer pakietów, aplikacji i narzędzi
 
-[English](README.en.md)
+[English](README.en.md) · [Historia zmian](CHANGELOG) · [Changelog EN](CHANGELOG.en.md)
 
-COLA to menedżer pakietów napisany w Rust, inspirowany apt, Pop!_Shop i pip. Obsługuje lokalne pakiety, źródła Git, zdalny indeks pakietów, zależności semver oraz aplikacje Rust, Python, Node.js, Kotlin, C, Ruby i natywne binaria.
+RDZA to ekosystem do zarządzania pakietami, aplikacjami, zależnościami i procesami budowania. Aktualny program użytkowy jest napisany w Rust i udostępnia CLI pod nazwą **COLA** (polecenie: `cola`). Projekt jest rozwijany; poniżej rozdzielono funkcje zaimplementowane, eksperymentalne i docelowe.
 
-## Budowanie i testy
+## Nazwy i odpowiedzialności
 
-```sh
-cargo test
-cargo build --release
-```
+| Nazwa | Znaczenie |
+|---|---|
+| **RDZA** | Ekosystem menedżera pakietów: metadane, indeksy, wersje, zależności, instalacja, cache i synchronizacja. |
+| **COLA** | Aktualny program CLI i warstwa orkiestracji. Obecne binarium nazywa się `cola`. |
+| **OdRdza** | Konfigurowalny backend budowania, testowania i pakowania projektów. Nie jest menedżerem pakietów ani translatorem. |
+| **ZŁOM** | Niezależny projekt powłoki systemowej w Rust. Obecnie prototyp w katalogu `zlom/`, niekompletny i niezależny od COLA/OdRdza. |
 
-## Architektura Rust-first i Android
+Repozytorium nazywa się RDZA-manager, ale Cargo definiuje pakiet i binarium jako cola, wersję 0.3.0, Rust Edition 2021 i minimalny Rust 1.85. Nazwa repozytorium, ekosystemu i programu opisują różne poziomy projektu.
 
-Rust jest podstawowym językiem implementacji COLA, RDZA i OdRdza. Pozostałe języki są obsługiwane przez warstwę integracji i migracji; nie są równorzędnymi językami implementacji rdzenia. Kotlin jest ważnym celem interoperacyjności i konkurencji na Androidzie: docelowo logika aplikacji ma być możliwa do napisania w Rust.
+## Szybki start
 
-Docelowy proces APK w RDZA/OdRdza: kompilacja Rust dla wybranych Android ABI z użyciem Android NDK, integracja JNI/NativeActivity, dołączenie manifestu i zasobów, pakowanie, wyrównanie, podpisanie i weryfikacja APK narzędziami Android SDK. Kotlin/Java może pełnić rolę cienkiego mostu do API platformy. To kierunek architektury — pełne wsparcie wymaga jeszcze kompletnego backendu, testów ABI, pakowania, podpisu i CI.
+Wymagany jest Rust/Cargo zgodny z ustawieniem rust-version w Cargo.toml.
 
-## Translacja języków
+    cargo test
+    cargo build --release
+    ./target/release/cola --help
 
-```sh
-cola translate routes
-cola translate plan python rust
-cola translate python2rust input.py [output.rs]
-```
+## COLA — funkcje menedżera pakietów
 
-Rejestr obejmuje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby. Obecnie wykonywalny jest wyłącznie eksperymentalny adapter Python → Rust, z ograniczonym podzbiorem opisanym w `docs/first-adapter.md`; pozostałe trasy są jawnie oznaczone jako niezaimplementowane.
+Program obsługuje pakiety lokalne, źródła Git, zdalny indeks, wersjonowanie semver i zależności. Manifest rdza.toml opisuje nazwę, wersję, rodzaj pakietu, język, target, aplikację, zależności i wymagania środowiska.
 
-## Interfejs interaktywny
+    cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>
+    cola remove <PAKIET>          # alias: uninstall
+    cola update [PAKIET]           # alias: upgrade
+    cola search <TEKST>
+    cola info <PAKIET>             # alias: show
+    cola list                      # alias: ls
+    cola refresh
+    cola plan <PAKIET[@WERSJA]>
+    cola repo list|add|remove
+    cola key list|add|remove
+    cola profile list|show|install <PLIK>
+    cola doctor
+    cola lock
+    cola sync
+    cola history
+    cola download <PAKIET[@WERSJA]>
+    cola outdated
+    cola check
+    cola freeze
+    cola cache list
+    cola cache clean
+    cola run <APLIKACJA> [ARGUMENTY...]
+    cola registry
 
-Uruchom `cola tui` (alias `cola ui`), aby otworzyć terminalowy menedżer pakietów w stylu aptitude. Obsługuje przeglądanie rejestru i pakietów lokalnych, filtrowanie, odświeżanie, instalowanie oraz usuwanie z potwierdzeniem.
+Znaczenie wybranych poleceń:
+- download pobiera archiwum do cache i sprawdza SHA-256; nie instaluje go.
+- plan sprawdza wymagania i prezentuje plan zależności przed instalacją.
+- lock zapisuje rozwiązane wersje do rdza.lock; sync odtwarza wersje z lockfile.
+- check sprawdza zgodność zainstalowanych zależności; freeze wypisuje migawkę pakietów.
+- remove chroni pakiety wymagane przez inne zainstalowane pakiety.
+- instalacja profilu jest wstępnie sprawdzana i wykonywana jako transakcja; w razie błędu nowe instalacje są wycofywane.
+- doctor diagnozuje środowisko i spójność instalacji.
 
-Skróty: `↑/↓` lub `j/k` — wybór, `/` — wyszukiwanie, `Tab` — wszystkie/zainstalowane, `i` — instalacja, `d` — usuwanie, `R` — odświeżenie, `q` — wyjście.
+### Rejestry, integralność i instalacja
 
-## Polecenia menedżera pakietów COLA
+- Wiele nazwanych rejestrów HTTPS.
+- Indeks z wersjami semver, URL archiwum i SHA-256.
+- Weryfikacja SHA-256 archiwum przed ekstrakcją oraz walidacja ścieżek archiwum.
+- Opcjonalne podpisy indeksu Ed25519 i zarządzanie zaufanymi kluczami.
+- Wymuszanie podpisów przez require_signatures = true w ~/.rdza/config.toml.
+- Wykrywanie cykli zależności, kontrola reverse dependencies i transakcyjny rollback.
+- Wymagania hosta mogą deklarować tools, runtimes i libraries. Programy są sprawdzane w PATH, biblioteki przez pkg-config; COLA nie instaluje automatycznie systemowych bibliotek hosta.
 
-```sh
-cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>
-cola remove <PAKIET>          # alias: uninstall
-cola update [PAKIET]           # alias: upgrade; bez nazwy aktualizuje wszystkie
-cola search <TEKST>
-cola info <PAKIET>             # alias: show
-cola list                      # alias: ls
-cola refresh                   # pobierz aktualne metadane rejestru
-cola plan <PAKIET[@WERSJA]>     # sprawdź zależności i wymagania przed instalacją
-cola repo list|add|remove       # zarządzanie wieloma rejestrami
-cola key list|add|remove        # klucze zaufanych podpisów
-cola profile list|show|install <FILE>
-cola doctor                     # diagnostyka środowiska
-cola lock                       # zapisz graf zależności do rdza.lock
-cola sync                       # instaluj dokładne wersje z rdza.lock
-cola history                    # historia transakcji
-cola download <PAKIET[@WERSJA]>
-cola outdated
-cola check
-cola freeze
-cola cache list
-cola cache clean
-cola run <APLIKACJA> [ARGUMENTY...]
-cola registry
-```
+Podpis indeksu i suma archiwum to różne mechanizmy. Aktualna implementacja weryfikuje podpis indeksu, nie podpis wydawcy każdego archiwum. Bez wymuszenia podpisów indeks bez podpisu może być akceptowany z ostrzeżeniem.
 
-download zapisuje archiwum weryfikowane SHA-256 do lokalnego cache, ale go nie instaluje. check sprawdza, czy zależności zainstalowanych pakietów mają zgodne wersje. freeze wypisuje zainstalowane pakiety w formacie nazwa==wersja. lock rozwiązuje zależności bieżącego projektu i zapisuje dokładne wersje do rdza.lock.
+### TUI i profile
 
-## Profile pakietów
+Polecenie cola tui (alias cola ui) uruchamia interaktywny menedżer w stylu aptitude: przeglądanie rejestru i pakietów lokalnych, filtrowanie, odświeżanie, instalacja i usuwanie po potwierdzeniu.
 
-Pliki profili TOML mogą definiować zestawy pakietów:
+Skróty: ↑/↓ lub j/k — wybór; / — wyszukiwanie; Tab — wszystkie/zainstalowane; i — instalacja; d — usuwanie; R — odświeżenie; q — wyjście.
 
-```toml
-name = "rust-dev"
-description = "Rust development tools"
-packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
-```
+Profile TOML definiują zestawy pakietów instalowane wspólnie. Przykład znajduje się w dokumentacji i konfiguracjach projektu.
 
-Użyj `cola profile list`, `cola profile show profiles/rust-dev.toml` albo `cola profile install profiles/rust-dev.toml`. Cały profil przechodzi preflight i jest instalowany jako jedna transakcja.
+## Backendy budowania i OdRdza
 
-## Wymagania systemowe i instalacja transakcyjna
+Wspólne polecenie cola build wykrywa backend lub pozwala wskazać go przez --system. Obsługiwane ścieżki integracji obejmują Cargo, CMake, Make, npm, Python, Gradle/Kotlin i OdRdza. Dostępność zależy od narzędzi i konfiguracji hosta.
 
-Manifest pakietu może deklarować wymagania hosta:
+OdRdza jest konfigurowalnym backendem cyklu życia projektu opisanym w pliku OdRdza.rdza. Akcje:
 
-```toml
-[requirements]
-tools = ["git", "cargo"]
-runtimes = ["python3"]
-libraries = ["openssl", "zlib"]
-```
+    cola odrdza deps
+    cola odrdza configure
+    cola odrdza build
+    cola odrdza test
+    cola odrdza check
+    cola odrdza install
+    cola odrdza package
+    cola odrdza clean
+    cola odrdza rebuild
 
-Przed instalacją COLA sprawdza dostępność programów w `PATH`, biblioteki przez `pkg-config`, pobiera i weryfikuje SHA-256 archiwów oraz rozwiązuje zależności rekurencyjnie. Wypisuje plan instalacji zależności w kolejności od najgłębszych. W TUI plan wymaga potwierdzenia. W razie błędu instalacji transakcja usuwa nowe pakiety, pozostawiając wcześniejszy stan.
+Recepta określa wymagane narzędzia/biblioteki oraz programy, argumenty, katalog roboczy i środowisko kroków. Programy są uruchamiane bez pośrednictwa powłoki; katalog roboczy musi pozostać w projekcie. OdRdza nie instaluje pakietów systemowych. Plik OdRdza.rdza jest wykonywalną receptą, a nie sandboxem — uruchamiaj wyłącznie zaufane definicje.
 
-`cola remove` blokuje usuwanie pakietu, jeśli inny zainstalowany pakiet go wymaga. `cola doctor` sprawdza środowisko i spójność instalacji. `cola lock` eksportuje migawkę zainstalowanych wersji do `rdza.lock`.
+## Translacja i interoperacyjność
 
-## Manifest pakietu
+Rodzina języków obejmuje C, Node.js, Python, Rust, Kotlin i Ruby. Rejestr opisuje 30 niezależnych tras kierunkowych, każdą o nazwie <źródło>2<cel>.
 
-```toml
-[package]
-name = "my-app"
-version = "1.0.0"
-description = "Example app"
-kind = "application" # library | application | plugin | runtime
-language = "rust"     # rust | python | node | nodejs | kotlin | c | ruby | native
+    cola translate routes
+    cola translate plan python rust
+    cola translate python2rust wejscie.py [wyjscie.rs]
 
-[application]
-bin = "my-app"
-# dla aplikacji skryptowych: runtime = "python3", entrypoint = "src/main.py"
-# dla binariów native: target = "aarch64-linux-android", entrypoint = "bin/my-app"
+**30 wpisów nie oznacza 30 gotowych translatorów.** Aktualnie wykonywalny jest eksperymentalny adapter Python → Rust o ograniczonym zakresie: typowana funkcja, parametry i wynik int/bool, pojedynczy return, literały, nazwy, nawiasy, minus jednoargumentowy, działania całkowitoliczbowe i ograniczona postać if/else. Nieobsługiwana składnia jest odrzucana. Python int ma dowolną precyzję, a mapowanie na Rust i64 jej nie zachowuje.
 
-[dependencies]
-some-library = "^1.2"
-```
+Pozostałe trasy są zarejestrowane, ale niezaimplementowane. Status produkcyjny wymaga parsera, mapowania semantyki, generatora/bindingu, diagnostyki, testów zgodności, obsługi zależności/licencji i CI. Szczegóły: docs/language-interop.md, translations/README.md i docs/first-adapter.md.
 
-Aplikacje inne niż Rust muszą jawnie deklarować runtime i entrypoint. Pakiety native muszą deklarować dokładny target.
+**Zasada Rust-first:** Rust jest podstawowym językiem implementacji rdzenia i domyślnym celem migracji. Pozostałe języki służą interoperacyjności, ponownemu użyciu bibliotek i migracji kodu. Preferujemy FFI/ABI, oficjalne bindingi, WebAssembly lub RPC przed przepisywaniem bibliotek.
 
-## Rejestr zdalny
+## Android i APK
 
-Domyślny indeks: `registry/index.json`. Można go nadpisać przez zmienną `RDZA_REGISTRY` albo `~/.rdza/config.toml`.
+Docelowy kierunek zakłada logikę aplikacji w Rust, kompilację dla wybranych Android ABI z Android NDK, integrację JNI/NativeActivity, dołączenie manifestu i zasobów, a następnie pakowanie, wyrównanie, podpisanie i weryfikację APK narzędziami Android SDK. Kotlin/Java może być cienkim mostem do API platformy.
 
-Każde wydanie w indeksie zawiera nazwę, wersję semver, URL archiwum i SHA-256. Suma jest sprawdzana przed ekstrakcją. Archiwa zawierają `rdza.toml`; zależności są rozwiązywane rekurencyjnie, a cykle wykrywane.
-
-## Biblioteki menedżera
-
-Zależności Rust są deklarowane w `Cargo.toml`:
-- `reqwest` — pobieranie indeksu i paczek HTTPS (rustls).
-- `serde`, `serde_json`, `toml` — manifesty i indeks.
-- `semver` — wersje i zakresy zależności.
-- `flate2`, `tar` — archiwa `.tar.gz`.
-- `sha2` — weryfikacja SHA-256.
-- `tempfile` — izolowane katalogi w testach.
-- `crossterm` — obsługa klawiatury, kolorów i trybu terminalowego dla COLA TUI.
-- `base64`, `ed25519-dalek` — klucze zaufane i weryfikacja podpisów indeksu Ed25519.
-
-## Backend budowania OdRdza
-
-OdRdza jest backendem budowania, takim jak CMake lub Make. Plik OdRdza.rdza opisuje wymagane narzędzia, biblioteki systemowe oraz sekwencje poleceń build/clean. Backend można wybrać automatycznie przez obecność pliku albo jawnie: `cola build --system odrdza`.
-
-Przykład: sekcje `[dependencies]`, `[build]` i `[clean]` w pliku OdRdza.rdza. Narzędzia są sprawdzane w PATH; biblioteki natywne są sprawdzane przez pkg-config. Sekcja dependencies.steps uruchamia pobieranie zależności przez natywne menedżery, np. cargo fetch, npm ci lub pip. OdRdza uruchamia programy bez powłoki, z osobnymi argumentami. Nie instaluje systemowych pakietów automatycznie — należy je zainstalować menedżerem pakietów danej platformy.
-
-## Podpisy rejestrów
-
-COLA obsługuje podpisy indeksu Ed25519. Dodaj zaufany klucz publiczny (32 bajty zakodowane Base64):
-
-```sh
-cola key add rdza-main <BASE64_PUBLIC_KEY>
-```
-
-W `~/.rdza/config.toml` ustaw:
-
-```toml
-require_signatures = true
-```
-
-Indeks podpisany zawiera pole `signature` z `key_id` i `signature`. Podpis jest liczony z kanonicznego JSON tablicy `packages` wygenerowanego przez `serde_json::to_vec(packages)`. Bez wymuszenia podpisów indeksy bez podpisu są akceptowane z ostrzeżeniem; dla produkcyjnego użycia włącz `require_signatures`.
-
-## Transport Tor
-
-COLA może kierować pobieranie indeksów i archiwów przez lokalny proxy Tor SOCKS5 z zdalnym rozwiązywaniem DNS:
-
-```sh
-cola transport-tor on
-cola transport-tor on socks5h://127.0.0.1:9050
-cola transport-tor status
-cola transport-tor test
-cola transport-tor off
-```
-
-Wymaga działającego Tor (np. lokalny daemon na porcie 9050 lub Tor Browser na 9150). Ustawienie zapisuje się w `~/.rdza/config.toml` w sekcji `[transport]`. Można użyć `COLA_TOR_PROXY` do nadpisania proxy. COLA nie uruchamia ani nie instaluje Tor automatycznie. Weryfikacja TLS pozostaje włączona. Transport obejmuje żądania HTTP(S) wykonywane przez klienta COLA; nie tuneluje poleceń Git uruchamianych jako zewnętrzne procesy.
-
-## Bezpieczeństwo i ograniczenia
-
-COLA sprawdza SHA-256 archiwów, waliduje ścieżki archiwum i odrzuca linki symboliczne/twarde. Instalacja domyślnie działa w `~/.rdza`; `COLA_HOME` zmienia prefiks.
-
-COLA obsługuje podpisy indeksów Ed25519, lockfile z `cola sync`, transakcyjny rollback i kontrolę reverse dependencies. Podpisy wymagają zaufanych kluczy oraz `require_signatures = true` dla obowiązkowej weryfikacji. Nie ma jeszcze podpisów poszczególnych archiwów, integracji z dpkg/rpm ani GUI sklepu. Bezpośrednie instalacje Git nie mają jeszcze pinningu commita ani weryfikacji podpisu.
-
-## Backendy budowania
-
-COLA obsługuje Cargo, CMake, Make, npm, Python, Gradle/Kotlin oraz OdRdza. OdRdza to konfigurowalny backend opisany w pliku OdRdza.rdza.
-
-```sh
-cola build                         # autodetekcja
-cola build --system odrdza
-cola odcola deps
-cola odcola configure
-cola odcola build
-cola odcola test
-cola odcola check
-cola odcola install
-cola odcola package
-cola odcola clean
-cola odcola rebuild
-```
-
-Szczegóły: docs/odrdza.md.
+To architektura docelowa, a nie deklaracja kompletnego automatycznego pipeline'u APK. Pełne wsparcie wymaga backendu, testów ABI i urządzeń/emulatorów, weryfikacji podpisu i CI.
 
 ## Szyfrowanie plików
 
-COLA ma wbudowane szyfrowanie plików w formacie age: `cola crypto encrypt PLIK` i `cola crypto decrypt PLIK.age`. Hasło jest pobierane bez wyświetlania na ekranie, pliki wyjściowe nie są nadpisywane, a na Unixie otrzymują uprawnienia `0600`. To szyfrowanie plików, niezależne od podpisywania indeksów pakietów Ed25519. Szczegóły: `docs/cola-crypto.md`.
+Polecenia cola crypto encrypt PLIK i cola crypto decrypt PLIK.age używają formatu age oraz szyfrowania hasłem (scrypt). Hasło jest wprowadzane bez echa, wymagane jest minimum 12 bajtów, pliki wejściowe nie są nadpisywane, a nowe pliki na Unixie otrzymują uprawnienia 0600. To nie jest własny algorytm kryptograficzny ani mechanizm podpisywania pakietów.
 
+    cola crypto encrypt backup.tar
+    cola crypto decrypt backup.tar.age
+    cola crypto encrypt config.toml --output config.toml.age
 
-## Translacja i integracja wielojęzyczna
+## Audyt narzędzi i modułów
 
-COLA rejestruje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby. Każda trasa ma własną nazwę modułu `<źródło>2<cel>`. Sprawdź rejestr poleceniem `cola translate routes`; szczegóły architektury i zasady integracji bibliotek znajdują się w `docs/language-interop.md` oraz `translations/README.md`. Rejestr tras nie oznacza jeszcze, że wszystkie translatory są zaimplementowane — trasa jest produkcyjnie wspierana dopiero po dodaniu frontendu/parsera, mapowania semantyki, generatora/bindingu, testów zgodności i CI. Biblioteki zewnętrzne powinny być najpierw integrowane przez FFI/ABI, oficjalne bindingi lub WebAssembly, zamiast automatycznie przepisywane.
+    cola audit
+    cola audit --json
+    cola audit --strict
+    cola audit --run
 
+Audyt sprawdza dostępność i wersje narzędzi, może emitować JSON i — po jawnym podaniu --run — uruchamia skonfigurowane kontrole. Dodatkowe moduły opisuje cola-modules.toml na podstawie cola-modules.example.toml. Konfiguracja uruchamia programy z uprawnieniami użytkownika, więc używaj zaufanych wpisów. Skanowanie Nikto wymaga jawnego, autoryzowanego celu przez COLA_NIKTO_TARGET.
 
-## Pierwszy działający port: Python → Rust
+## Transport Tor
 
-Status: eksperymentalny, z ograniczonym i jawnie opisanym zakresem. Polecenia: `cola translate python2rust wejscie.py` (wynik na stdout) albo `cola translate python2rust wejscie.py wynik.rs`. Obsługiwany jest jeden typowany funkcją plik: jawnie typowane parametry i wynik (`int` → `i64`, `bool` → `bool`), pojedyncza instrukcja `return`, literały, nazwy, nawiasy, minus jednoargumentowy oraz działania całkowitoliczbowe `+`, `-`, `*`. Nieobsługiwane konstrukcje są odrzucane. Szczegóły: `docs/first-adapter.md`.
+COLA może kierować własne żądania HTTP(S) do indeksów i archiwów przez lokalny proxy Tor SOCKS5 z DNS po stronie proxy.
 
-Ograniczenie semantyczne: Pythonowe `int` ma dowolną precyzję, a ten adapter mapuje je na Rust `i64`. Nie zachowuje więc obliczeń poza zakresem 64-bitowym ani semantyki liczb nieograniczonych. Trasa pozostaje eksperymentalna; nie używać jej do kodu wymagającego dowolnej precyzji.
+    cola transport-tor on
+    cola transport-tor on socks5h://127.0.0.1:9050
+    cola transport-tor status
+    cola transport-tor test
+    cola transport-tor off
+
+Wymaga działającej usługi Tor. Ustawienie jest zapisywane w ~/.rdza/config.toml; COLA_TOR_PROXY może nadpisać adres proxy. TLS pozostaje włączony. Transport nie tuneluje zewnętrznych procesów Git.
+
+## ZŁOM — niezależna powłoka (prototyp)
+
+ZŁOM znajduje się w katalogu zlom/ i jest rozwijany jako odrębna powłoka w Rust. Obecny kod jest wczesnym prototypem parsera poleceń oraz elementów sender/receiver/protocol/security. Nie jest jeszcze kompletną powłoką systemową ani gotowym, bezpiecznym kanałem IPC.
+
+ZŁOM nie jest podmodułem COLA ani OdRdza. Wspólny kanał wymiany danych i poleceń (roboczo /swap) pozostaje osobnym przyszłym elementem; jego protokół i granice bezpieczeństwa trzeba ustalić przed implementacją.
+
+## Układ repozytorium
+
+- src/ — kod programu COLA.
+- translations/ — rejestr tras i dokumentacja interoperacyjności.
+- registry/ — indeks pakietów.
+- docs/ — dokumentacja techniczna.
+- zlom/ — niezależny prototyp powłoki ZŁOM.
+- dist/ i releases/ — artefakty i materiały wydań.
+- .github/workflows/ i .gitlab-ci.yml — automatyzacja CI.
+
+## Bezpieczeństwo i ograniczenia
+
+Projekt zawiera kontrolę SHA-256 archiwów, walidację ścieżek, odrzucanie linków symbolicznych/twardych w obsługiwanym przepływie ekstrakcji, opcjonalne podpisy indeksów Ed25519, kontrolę reverse dependencies, rollback instalacji i szyfrowanie age. Nie oznacza to sandboxowania wszystkich wejść i skryptów.
+
+Ograniczenia: brak podpisów wydawcy dla każdego archiwum; bezpośrednie instalacje Git nie mają pełnego pinningu commita i weryfikacji podpisu; recepty OdRdza i konfiguracje audytu uruchamiają programy z uprawnieniami użytkownika; Tor obejmuje żądania HTTP(S) COLA, nie zewnętrzny Git. Nie przechowuj kluczy, haseł ani sekretów w repozytorium.
+
+## Dokumentacja
+
+- docs/odrdza.md — backend OdRdza.
+- docs/rdza-build.md — wspólny interfejs budowania.
+- docs/cola-crypto.md — szyfrowanie plików.
+- docs/cola-audit.md — audyt narzędzi.
+- docs/language-interop.md — architektura translacji.
+- docs/first-adapter.md — adapter Python → Rust.
+- CHANGELOG i CHANGELOG.en.md — historia zmian.
+
+## Licencja
+
+MIT — zobacz LICENSE.
