@@ -1,0 +1,8 @@
+[package]
+name = "receiver"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+interprocess = { version = "2.4.11", features = ["tokio"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "io-util"] }
