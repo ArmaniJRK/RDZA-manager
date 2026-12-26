@@ -1,25 +1,62 @@
-# Changelog
+# Historia zmian
+
+Dokument porządkuje funkcje i etapy projektu RDZA/COLA/OdRdza oraz dołączonego prototypu ZŁOM. Nie zmienia ani nie rekonstruuje historii commitów Git.
 
 ## Unreleased
-- Rozszerzono eksperymentalny adapter Python → Rust o ograniczoną instrukcję if/else z typowanym warunkiem i zgodnymi typami obu gałęzi; poprawiono fixture'y testowe z rzeczywistymi znakami nowej linii. Adapter nadal jawnie odrzuca nieobsługiwaną składnię i dokumentuje ograniczenie Python int → Rust i64.
-- Dodano rejestr 30 kierunkowych tras translacji dla C, Node.js, Python, Rust, Kotlin i Ruby oraz polecenia `cola translate routes` / `cola translate plan`.
-- Dodano dokumentację architektury translacji i integracji bibliotek; trasy pozostają eksperymentalnie zaplanowane do czasu wdrożenia parserów, mapowania semantyki, generatorów i testów zgodności.
-- Dodano obsługę identyfikatorów języka Ruby i Node.js w manifestach pakietów.
-- Add optional Tor SOCKS5 transport for RDZA HTTP(S) downloads (`rdza transport-tor`).
 
-- Add optional Ed25519 registry-index signatures, trusted-key management, multiple HTTPS registries, and exact-version lockfile synchronization.
+### COLA — CLI i zarządzanie pakietami
+- Rozwijanie programu CLI w Rust pod nazwą cola w repozytorium ekosystemu RDZA.
+- Polecenia pakietowe: install, remove/uninstall, update/upgrade, search, info/show, list/ls, refresh, plan, repo, key, profile, doctor, lock, sync, history, download, outdated, check, freeze, cache, run i registry.
+- Manifesty pakietów rdza.toml z rodzajem, językiem, targetem, punktem wejścia, zależnościami i wymaganiami hosta.
+- Wiele rejestrów HTTPS, wersjonowanie semver, rekurencyjne rozwiązywanie zależności i lockfile rdza.lock.
+- Plany instalacji z kontrolą wstępną oraz wycofywanie nowych pakietów po niepowodzeniu transakcji.
+- Ochrona zależności odwrotnych, historia transakcji, profile pakietów i zarządzanie cache.
+- Interfejs TUI w stylu aptitude: wyszukiwanie, filtrowanie, odświeżanie, instalacja i usuwanie po potwierdzeniu.
 
-- Add named HTTPS repositories, reusable package profiles, transaction history, install locking, dependency lockfile generation, and pre-install dependency planning.
+### Integralność i bezpieczeństwo
+- Weryfikacja SHA-256 archiwów przed ekstrakcją i walidacja ścieżek.
+- Opcjonalne podpisy indeksu Ed25519 i zarządzanie zaufanymi kluczami.
+- Szyfrowanie plików w formacie age, z hasłem, bez nadpisywania plików i z uprawnieniami 0600 dla nowych plików Unix.
+- Opcjonalny transport Tor SOCKS5 dla żądań HTTP(S) COLA dotyczących indeksów i archiwów.
+- Audyt narzędzi/modułów z raportem tekstowym lub JSON i jawnym trybem uruchamiania kontroli.
 
-- Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.
-- Protect reverse dependencies and add `rdza doctor` plus `rdza lock` snapshot export.
-- Require confirmation of dependency installation plans in RDZA TUI.
+### OdRdza i budowanie
+- Backend cyklu życia projektu OdRdza konfigurowany przez OdRdza.rdza.
+- Akcje: deps, configure, build, test, check, install, package, clean i rebuild.
+- Wspólny wybór ścieżek budowania: Cargo, CMake, Make, npm, Python, Gradle/Kotlin i OdRdza.
+- Kontrola narzędzi przez PATH i bibliotek przez pkg-config; kroki recepty uruchamiane bez pośrednictwa powłoki.
 
-- Add an aptitude-style interactive terminal package manager (RDZA TUI) with search, installed-only view, refresh, install and confirmed removal.
+### Translacja i interoperacyjność
+- Rejestr 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby.
+- Polecenia cola translate routes / plan i konwencja nazw modułów <źródło>2<cel>.
+- Eksperymentalny adapter Python → Rust dla ograniczonego podzbioru składni, w tym typowanych funkcji i wybranych konstrukcji if/else.
+- Dokumentacja reprezentacji pośredniej, zachowania semantyki i integracji bibliotek.
+- **Status:** 30 tras w rejestrze nie oznacza 30 translatorów. Python → Rust jest eksperymentalny; pozostałe trasy są zarejestrowane, ale niezaimplementowane.
 
-- Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.
-- Add RDZA package commands: download, outdated, check, freeze and cache management; add apt/pip-style aliases.
+### Android
+- Określenie kierunku Rust-first: Android ABI, NDK, JNI/NativeActivity oraz pakowanie i podpisywanie APK narzędziami Android SDK.
+- **Status:** architektura docelowa, nie deklaracja ukończonego, uniwersalnego pipeline'u APK.
 
-- Extracted the RDZA Rust package manager into its own repository.
-- Added the `rdza-build` module with `rdza build` and `rdza clean` commands.
-- Added bilingual documentation and Rust CI checks.
+### ZŁOM
+- Dodanie niezależnego prototypu powłoki ZŁOM w Rust.
+- Początkowe komponenty parsera poleceń oraz moduły sender, receiver, protocol i security.
+- **Status:** prototyp, nie kompletna powłoka systemowa. Wspólny kanał /swap pozostaje osobnym przyszłym elementem wymagającym specyfikacji.
+
+## v0.1.2 — prerelease
+- Zachowano materiały i artefakty dystrybucyjne oznaczone v0.1.2.
+- Repozytorium zawiera binarium i archiwum Android aarch64 oraz pliki sum SHA-256.
+- Zakres wydania opisują releases/v0.1.2/RELEASE_NOTES_v0.1.2.md.
+
+## Wcześniejszy rozwój
+- Wydzielenie menedżera pakietów Rust do samodzielnego repozytorium.
+- Dodanie modułu budowania i wspólnego interfejsu budowania.
+- Dokumentacja polska i angielska oraz kontrole CI dla Rust.
+- Stopniowe porządkowanie nazewnictwa i rozdzielenie odpowiedzialności RDZA, COLA i OdRdza.
+
+## Znaczenie statusów
+- **Zaimplementowane** — funkcja ma kod w bieżącej gałęzi.
+- **Eksperymentalne** — działa w ograniczonym zakresie; nie oznacza pełnej zgodności ani gotowości produkcyjnej.
+- **Zarejestrowane / planowane** — istnieje wpis, opis lub kierunek, ale implementacja nie jest kompletna.
+- **Docelowe** — opisuje planowaną architekturę, nie aktualną gwarancję funkcjonalności.
+
+Historia commitów pozostaje nienaruszona. Ten changelog porządkuje jej znaczenie na poziomie funkcji i etapów projektu.
