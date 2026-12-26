@@ -16,7 +16,7 @@ Git.
 `list/ls`, `refresh`, `plan`, `repo`, `key`, `profile`, `doctor`, `lock`,
 `sync`, `history`, `download`, `outdated`, `check`, `freeze`, `cache`, `run` i
 `registry`.
-- Manifesty `rdza.toml): rodzaj pakietu, język, target, punkt wejścia,
+- Manifesty `rdza.toml` opisują: rodzaj pakietu, język, target, punkt wejścia,
 zależności i wymagania środowiska hosta.
 - Wiele rejestrów HTTPS, wersjonowanie semver, rekurencyjne rozwiązywanie
 zależności oraz plik blokady `rdza.lock`.
