@@ -1,8 +1,8 @@
 # Historia zmian
 
-Dokument opisuje funkcje i etapy rozwoju projektu RDZA, COLA, OdRdza
-oraz dołączonego prototypu ZŁOM. Nie zmienia ani nie rekonstruuje
-historii commitów Git.
+Dokument opisuje funkcje i etapy rozwoju projektu RDZA, COLA, OdRdza oraz
+dołączonego prototypu ZŁOM. Nie zmienia ani nie rekonstruuje historii commitów
+Git.
 
 ---
 
@@ -12,55 +12,55 @@ historii commitów Git.
 
 - Rozwój programu CLI w Rust pod nazwą `cola` w ekosystemie RDZA.
 - Polecenia pakietowe:
-  `install`, `remove/uninstall`, `update/upgrade`, `search`,
-  `info/show`, `list/ls`, `refresh`, `plan`, `repo`, `key`,
-  `profile`, `doctor`, `lock`, `sync`, `history`, `download`,
-  `outdated`, `check`, `freeze`, `cache`, `run` i `registry`.
+`install`, `remove/uninstall`, `update/upgrade`, `search`, `info/show`,
+`list/ls`, `refresh`, `plan`, `repo`, `key`, `profile`, `doctor`, `lock`,
+`sync`, `history`, `download`, `outdated`, `check`, `freeze`, `cache`, `run` i
+`registry`.
 - Manifesty `rdza.toml): rodzaj pakietu, język, target, punkt wejścia,
-  zależności i wymagania środowiska hosta.
+zależności i wymagania środowiska hosta.
 - Wiele rejestrów HTTPS, wersjonowanie semver, rekurencyjne rozwiązywanie
-  zależności oraz plik blokady `rdza.lock`.
+zależności oraz plik blokady `rdza.lock`.
 - Plany instalacji z kontrolą wstępną oraz wycofywanie nowych pakietów
-  po niepowodzeniu transakcji.
+po niepowodzeniu transakcji.
 - Ochrona zależności odwrotnych, historia transakcji, profile pakietów
-  i zarządzanie pamięcią podręczną.
+i zarządzanie pamięcią podręczną.
 - Interfejs TUI w stylu aptitude: wyszukiwanie, filtrowanie, odświeżanie,
-  instalacja i usuwanie po potwierdzeniu.
+instalacja i usuwanie po potwierdzeniu.
 
 ### Integralność, kryptografia i bezpieczeństwo
 
 - Weryfikacja SHA-256 archiwów przed ekstrakcją oraz walidacja ścieżek.
 - Opcjonalne podpisy indeksu Ed25519 i zarządzanie zaufanymi kluczami.
 - Szyfrowanie plików w formacie age z użyciem hasła.
-  Istniejące pliki nie są nadpisywane, a nowe pliki Unix otrzymują
-  uprawnienia `0600`.
+Istniejące pliki nie są nadpisywane, a nowe pliki Unix otrzymują uprawnienia
+`0600`.
 - Opcjonalny transport Tor SOCKS5 dla żądań HTTP(S) COLA dotyczących
-  indeksów i archiwów.
+indeksów i archiwów.
 - Audyt narzędzi i modułów z raportami tekstowymi lub JSON.
-  Uruchamianie skonfigurowanych kontroli wymaga jawnego trybu.
+Uruchamianie skonfigurowanych kontroli wymaga jawnego trybu.
 
 ### OdRdza i budowanie
 
 - Backend cyklu życia projektu OdRdza konfigurowany plikiem
-  `OdRdza.rdza`.
+`OdRdza.rdza`.
 - Dostępne akcje:
-  `deps`, `configure`, `build`, `test`, `check`, `install`,
-  `package`, `clean` i `rebuild`.
+`deps`, `configure`, `build`, `test`, `check`, `install`, `package`, `clean` i
+`rebuild`.
 - Wspólny wybór ścieżek budowania: Cargo, CMake, Make, npm, Python,
-  Gradle/Kotlin i OdRdza.
+Gradle/Kotlin i OdRdza.
 - Kontrola narzędzi przez PATH oraz bibliotek przez pkg-config.
-  Kroki recepty uruchamiane są bez pośrednictwa powłoki.
+Kroki recepty uruchamiane są bez pośrednictwa powłoki.
 
 ### Translacja i interoperacyjność
 
 - Rejestr 30 kierunkowych tras między językami:
-  C, Node.js, Python, Rust, Kotlin i Ruby.
+C, Node.js, Python, Rust, Kotlin i Ruby.
 - Polecenia `cola translate routes` i `cola translate plan`.
 - Konwencja nazw modułów: `<źródło>2<cel>`.
 - Eksperymentalny adapter Python → Rust dla ograniczonego podzbioru
-  składni, w tym typowanych funkcji i wybranych konstrukcji if/else.
+składni, w tym typowanych funkcji i wybranych konstrukcji if/else.
 - Dokumentacja reprezentacji pośredniej, zachowania semantyki
-  i integracji bibliotek.
+i integracji bibliotek.
 
 **Status implementacji:** 30 wpisów w rejestrze nie oznacza 30 gotowych
 translatorów. Python → Rust jest eksperymentalny. Pozostałe trasy są
@@ -69,8 +69,7 @@ zarejestrowane, ale niezaimplementowane.
 ### Android
 
 - Określono kierunek Rust-first: Android ABI, Android NDK, JNI/
-  NativeActivity oraz pakowanie i podpisywanie APK narzędziami
-  Android SDK.
+NativeActivity oraz pakowanie i podpisywanie APK narzędziami Android SDK.
 
 **Status:** jest to architektura docelowa, a nie deklaracja ukończonego,
 uniwersalnego pipeline'u APK.
@@ -79,21 +78,35 @@ uniwersalnego pipeline'u APK.
 
 - Dodano niezależny prototyp powłoki systemowej ZŁOM napisanej w Rust.
 - Początkowe komponenty obejmują parser poleceń oraz moduły
-  `sender`, `receiver`, `protocol` i `security`.
+`sender`, `receiver`, `protocol` i `security`.
 
-**Status:** prototyp nie jest kompletną powłoką systemową.
-Wspólny kanał `/swap` pozostaje osobnym przyszłym komponentem,
-który wymaga wcześniejszego uzgodnienia protokołu.
+**Status:** prototyp nie jest kompletną powłoką systemową. Wspólny kanał
+`/swap` pozostaje osobnym przyszłym komponentem, który wymaga wcześniejszego
+uzgodnienia protokołu.
 
 ---
+
+### Integracje i narzędzia zewnętrzne
+
+- Przywrócono osobny katalog integracji i statusów narzędzi.
+- Udokumentowano backendy Cargo, CMake, Make, npm, Python,
+Gradle/Kotlin i OdRdza oraz kontrolę bibliotek przez pkg-config.
+- Rozdzielono sondy Chimera Linux i Nikto, lokalny adapter Maltego
+oraz katalog metadanych Metasploit.
+- Wyraźnie oznaczono Autopsy, The Sleuth Kit, bulk_extractor,
+hashdeep i binwalk jako niepotwierdzone / planowane adaptery.
+- Dodano opis zależności Rust i sposób rejestrowania dodatkowych
+narzędzi przez cola-modules.toml.
+
+Szczegóły: [Integracje i narzędzia](docs/integrations-and-tools.md).
 
 ## v0.1.2 — prerelease
 
 - Zachowano materiały i artefakty dystrybucyjne oznaczone `v0.1.2`.
 - Repozytorium zawiera binarium i archiwum Android aarch64 oraz pliki
-  sum SHA-256.
+sum SHA-256.
 - Zakres wydania opisuje
-  [dokument wydania](releases/v0.1.2/RELEASE_NOTES_v0.1.2.md).
+[dokument wydania](releases/v0.1.2/RELEASE_NOTES_v0.1.2.md).
 
 ---
 
@@ -103,7 +116,7 @@ który wymaga wcześniejszego uzgodnienia protokołu.
 - Dodanie modułu budowania i wspólnego interfejsu budowania.
 - Dokumentacja polska i angielska oraz kontrole CI dla Rust.
 - Stopniowe porządkowanie nazewnictwa i rozdzielenie odpowiedzialności
-  RDZA, COLA i OdRdza.
+RDZA, COLA i OdRdza.
 
 ---
 
@@ -111,13 +124,13 @@ który wymaga wcześniejszego uzgodnienia protokołu.
 
 - **Zaimplementowane** — funkcja ma kod w bieżącej gałęzi.
 - **Eksperymentalne** — działa w ograniczonym zakresie; nie oznacza
-  pełnej zgodności ani gotowości produkcyjnej.
+pełnej zgodności ani gotowości produkcyjnej.
 - **Zarejestrowane / planowane** — istnieje wpis, opis lub kierunek,
-  ale implementacja nie jest kompletna.
+ale implementacja nie jest kompletna.
 - **Docelowe** — opisuje planowaną architekturę, nie aktualną gwarancję
-  funkcjonalności.
+funkcjonalności.
 
 ---
 
-Historia commitów pozostaje nienaruszona. Ten changelog porządkuje
-jej znaczenie na poziomie funkcji i etapów projektu.
+Historia commitów pozostaje nienaruszona. Ten changelog porządkuje jej
+znaczenie na poziomie funkcji i etapów projektu.
