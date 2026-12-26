@@ -7,15 +7,21 @@ installs, runs or replaces it.
 
 ## 1. Build systems and package ecosystems
 
-| System | What the current code does | Status |
-|---|---|---|
-| Cargo / Rust | Detects Cargo.toml and runs cargo build --release and cargo clean. | Implemented |
-| CMake | Detects CMakeLists.txt, configures the build directory and builds Release. | Implemented |
-| Make | Detects Makefile/GNUmakefile and runs make; clean uses make clean. | Implemented |
-| Node.js / npm | Detects package.json and runs npm run build. | Implemented |
-| Python | Detects pyproject.toml, setup.py or requirements.txt; runs python -m build or compileall. | Implemented, project-dependent |
-| Gradle / Kotlin | Detects Gradle files and wrapper; runs gradle build. | Implemented |
-| OdRdza | Executes the project's OdRdza.rdza recipe and its explicit steps. | Implemented as a backend |
+- **Cargo / Rust** — detects `Cargo.toml` and runs
+`cargo build --release` and `cargo clean`. Implemented.
+- **CMake** — detects `CMakeLists.txt`, configures the `build`
+directory and builds Release. Implemented.
+- **Make** — detects `Makefile` / `GNUmakefile`, runs `make`;
+cleanup uses `make clean`. Implemented.
+- **Node.js / npm** — detects `package.json` and runs
+`npm run build`. Implemented.
+- **Python** — detects `pyproject.toml`, `setup.py` or
+`requirements.txt`; runs `python -m build` or `compileall`. Implemented,
+project-dependent.
+- **Gradle / Kotlin** — detects Gradle files and wrapper;
+runs `gradle build`. Implemented.
+- **OdRdza** — executes the `OdRdza.rdza` recipe and its explicit
+steps. Implemented as a backend.
 
 The backend can be selected in rdza.toml ([build].system) or with --system.
 Automatic detection looks for ecosystem-specific project files. COLA launches
