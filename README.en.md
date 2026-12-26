@@ -1,7 +1,8 @@
 # RDZA — package, application and tool manager
 
-[Polski](README.md) · [Changelog](CHANGELOG.en.md) · [Historia
-zmian](CHANGELOG) · [Integrations and
+[Polski](README.md) [Changelog](CHANGELOG.en.md) [Historia zmian](CHANGELOG)
+[Integrations and tools](docs/integrations-and-tools.en.md) [Integracje
+PL](docs/integrations-and-tools.md) zmian](CHANGELOG) · [Integrations and
 tools](docs/integrations-and-tools.en.md) · [Integracje
 PL](docs/integrations-and-tools.md)
 
@@ -13,12 +14,14 @@ experimental and target features are distinguished below.
 
 ## Names and responsibilities
 
-| Name | Meaning |
-|---|---|
-| **RDZA** | The package-management ecosystem: metadata, indexes, versions, dependencies, installation, cache and synchronization. |
-| **COLA** | The current CLI program and orchestration layer. The current executable is named `cola`. |
-| **OdRdza** | A configurable backend for building, testing and packaging projects. It is not the package manager or a language translator. |
-| **ZŁOM** | An independent Rust system-shell project. It currently lives under `zlom/` as an incomplete prototype, independent of COLA/OdRdza. |
+- **RDZA** — the package-management ecosystem: metadata, indexes,
+versions, dependencies, installation, cache and synchronization.
+- **COLA** — the current CLI program and orchestration layer.
+The current executable is named `cola`.
+- **OdRdza** — a configurable backend for building, testing and packaging
+projects. It is not the package manager or a language translator.
+- **ZŁOM** — an independent Rust system-shell project. Its current
+prototype lives under `zlom/` and is independent of COLA/OdRdza.
 
 The repository is named RDZA-manager, while Cargo currently defines the
 package and binary as cola, version 0.3.0, Rust Edition 2021 and minimum Rust
@@ -65,16 +68,16 @@ host requirements.
 
 Command details:
 - download fetches an archive into the cache and verifies SHA-256; it does not
-  install it.
+install it.
 - plan preflights requirements and displays the dependency plan before
-  installation.
+installation.
 - lock writes resolved versions to rdza.lock; sync restores versions from the
-  lockfile.
+lockfile.
 - check verifies installed dependency compatibility; freeze prints a package
-  snapshot.
+snapshot.
 - remove protects packages required by other installed packages.
 - Profile installation is preflighted and transactional; newly installed
-  packages are rolled back if the transaction fails.
+packages are rolled back if the transaction fails.
 - doctor diagnoses the environment and installed-package consistency.
 
 ### Registries, integrity and installation
@@ -84,12 +87,12 @@ Command details:
 - Archive SHA-256 verification before extraction and archive-path validation.
 - Optional Ed25519 index signatures and trusted-key management.
 - Signature enforcement through require_signatures = true in
-  ~/.rdza/config.toml.
+~/.rdza/config.toml.
 - Dependency-cycle detection, reverse-dependency protection and transactional
-  rollback.
+rollback.
 - Host requirements can declare tools, runtimes and libraries. Executables are
-  checked on PATH and libraries through pkg-config; COLA does not
-  automatically install host system libraries.
+checked on PATH and libraries through pkg-config; COLA does not automatically
+install host system libraries.
 
 An index signature and an archive digest are different mechanisms. The current
 implementation verifies index signatures, not publisher signatures on every
