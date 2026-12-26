@@ -7,15 +7,21 @@ COLA go instaluje, uruchamia ani zastępuje.
 
 ## 1. Integracje z systemami budowania i ekosystemami pakietów
 
-| System | Co robi obecny kod | Status |
-|---|---|---|
-| Cargo / Rust | Wykrywa Cargo.toml i uruchamia cargo build --release oraz cargo clean. | Zaimplementowane |
-| CMake | Wykrywa CMakeLists.txt, konfiguruje katalog build i buduje konfigurację Release. | Zaimplementowane |
-| Make | Wykrywa Makefile/GNUmakefile i uruchamia make; clean używa make clean. | Zaimplementowane |
-| Node.js / npm | Wykrywa package.json; uruchamia npm run build. | Zaimplementowane |
-| Python | Wykrywa pyproject.toml, setup.py lub requirements.txt; buduje przez python -m build albo wykonuje compileall. | Zaimplementowane, zależne od projektu |
-| Gradle / Kotlin | Wykrywa pliki Gradle i wrapper; uruchamia gradle build. | Zaimplementowane |
-| OdRdza | Wykonuje receptę projektu OdRdza.rdza i jej jawne kroki. | Zaimplementowane jako backend |
+- **Cargo / Rust** — wykrywa `Cargo.toml`, uruchamia
+`cargo build --release` i `cargo clean`. Zaimplementowane.
+- **CMake** — wykrywa `CMakeLists.txt`, konfiguruje katalog
+`build` i buduje konfigurację Release. Zaimplementowane.
+- **Make** — wykrywa `Makefile` / `GNUmakefile`, uruchamia
+`make`; czyszczenie używa `make clean`. Zaimplementowane.
+- **Node.js / npm** — wykrywa `package.json` i uruchamia
+`npm run build`. Zaimplementowane.
+- **Python** — wykrywa `pyproject.toml`, `setup.py` lub
+`requirements.txt`; uruchamia `python -m build` albo `compileall`.
+Zaimplementowane, zależne od projektu.
+- **Gradle / Kotlin** — wykrywa pliki Gradle i wrapper;
+uruchamia `gradle build`. Zaimplementowane.
+- **OdRdza** — wykonuje receptę `OdRdza.rdza` i jej jawne
+kroki. Zaimplementowane jako backend.
 
 Wybór backendu może pochodzić z manifestu rdza.toml ([build].system) albo z
 opcji --system. Automatyczne wykrywanie rozpoznaje pliki charakterystyczne dla
