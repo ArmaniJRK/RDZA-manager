@@ -1,8 +1,9 @@
 # RDZA — menedżer pakietów, aplikacji i narzędzi
 
-[English](README.en.md) · [Historia zmian](CHANGELOG) · [Changelog
-EN](CHANGELOG.en.md) · [Integracje i
-narzędzia](docs/integrations-and-tools.md) · [Integrations
+[English](README.en.md) [Historia zmian](CHANGELOG) [Changelog
+EN](CHANGELOG.en.md) [Integracje i narzędzia](docs/integrations-and-tools.md)
+[Integrations EN](docs/integrations-and-tools.en.md) EN](CHANGELOG.en.md) ·
+[Integracje i narzędzia](docs/integrations-and-tools.md) · [Integrations
 EN](docs/integrations-and-tools.en.md)
 
 RDZA to ekosystem do zarządzania pakietami, aplikacjami, zależnościami i
@@ -12,12 +13,14 @@ poniżej rozdzielono funkcje zaimplementowane, eksperymentalne i docelowe.
 
 ## Nazwy i odpowiedzialności
 
-| Nazwa | Znaczenie |
-|---|---|
-| **RDZA** | Ekosystem menedżera pakietów: metadane, indeksy, wersje, zależności, instalacja, cache i synchronizacja. |
-| **COLA** | Aktualny program CLI i warstwa orkiestracji. Obecne binarium nazywa się `cola`. |
-| **OdRdza** | Konfigurowalny backend budowania, testowania i pakowania projektów. Nie jest menedżerem pakietów ani translatorem. |
-| **ZŁOM** | Niezależny projekt powłoki systemowej w Rust. Obecnie prototyp w katalogu `zlom/`, niekompletny i niezależny od COLA/OdRdza. |
+- **RDZA** — ekosystem menedżera pakietów: metadane, indeksy,
+wersje, zależności, instalacja, cache i synchronizacja.
+- **COLA** — aktualny program CLI i warstwa orkiestracji.
+Obecne binarium nazywa się `cola`.
+- **OdRdza** — konfigurowalny backend budowania, testowania
+i pakowania projektów. Nie jest menedżerem pakietów ani translatorem.
+- **ZŁOM** — niezależny projekt powłoki systemowej w Rust.
+Obecnie prototyp w katalogu `zlom/`, niezależny od COLA/OdRdza.
 
 Repozytorium nazywa się RDZA-manager, ale Cargo definiuje pakiet i binarium
 jako cola, wersję 0.3.0, Rust Edition 2021 i minimalny Rust 1.85. Nazwa
@@ -65,12 +68,12 @@ Znaczenie wybranych poleceń:
 - download pobiera archiwum do cache i sprawdza SHA-256; nie instaluje go.
 - plan sprawdza wymagania i prezentuje plan zależności przed instalacją.
 - lock zapisuje rozwiązane wersje do rdza.lock; sync odtwarza wersje z
-  lockfile.
+lockfile.
 - check sprawdza zgodność zainstalowanych zależności; freeze wypisuje migawkę
-  pakietów.
+pakietów.
 - remove chroni pakiety wymagane przez inne zainstalowane pakiety.
 - instalacja profilu jest wstępnie sprawdzana i wykonywana jako transakcja; w
-  razie błędu nowe instalacje są wycofywane.
+razie błędu nowe instalacje są wycofywane.
 - doctor diagnozuje środowisko i spójność instalacji.
 
 ### Rejestry, integralność i instalacja
@@ -78,14 +81,14 @@ Znaczenie wybranych poleceń:
 - Wiele nazwanych rejestrów HTTPS.
 - Indeks z wersjami semver, URL archiwum i SHA-256.
 - Weryfikacja SHA-256 archiwum przed ekstrakcją oraz walidacja ścieżek
-  archiwum.
+archiwum.
 - Opcjonalne podpisy indeksu Ed25519 i zarządzanie zaufanymi kluczami.
 - Wymuszanie podpisów przez require_signatures = true w ~/.rdza/config.toml.
 - Wykrywanie cykli zależności, kontrola reverse dependencies i transakcyjny
-  rollback.
+rollback.
 - Wymagania hosta mogą deklarować tools, runtimes i libraries. Programy są
-  sprawdzane w PATH, biblioteki przez pkg-config; COLA nie instaluje
-  automatycznie systemowych bibliotek hosta.
+sprawdzane w PATH, biblioteki przez pkg-config; COLA nie instaluje
+automatycznie systemowych bibliotek hosta.
 
 Podpis indeksu i suma archiwum to różne mechanizmy. Aktualna implementacja
 weryfikuje podpis indeksu, nie podpis wydawcy każdego archiwum. Bez wymuszenia
