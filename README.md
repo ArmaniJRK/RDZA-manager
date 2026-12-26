@@ -1,4 +1,4 @@
-# COLA — menedżer pakietów i aplikacji
+# RDZA — menedżer pakietów i aplikacji
 
 [English](README.en.md)
 
