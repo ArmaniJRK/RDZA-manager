@@ -1,21 +1,80 @@
 # Changelog
 
-## Unreleased
-- Add optional Tor SOCKS5 transport for RDZA HTTP(S) downloads (`rdza transport-tor`).
+Wszystkie istotne zmiany w projekcie COLA / RDZA.
+Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
+wersjonowanie według [SemVer](https://semver.org/lang/pl/).
 
-- Add optional Ed25519 registry-index signatures, trusted-key management, multiple HTTPS registries, and exact-version lockfile synchronization.
+Uwaga: numeracja wydań testowych (v0.1.2) i wersja pakietu w `Cargo.toml` (0.3.0)
+nie są jeszcze ujednolicone.
 
-- Add named HTTPS repositories, reusable package profiles, transaction history, install locking, dependency lockfile generation, and pre-install dependency planning.
+## [Unreleased]
 
-- Preflight declared system tools, runtimes and native libraries before package installation; resolve dependency plans and roll back newly installed packages on failure.
-- Protect reverse dependencies and add `rdza doctor` plus `rdza lock` snapshot export.
-- Require confirmation of dependency installation plans in RDZA TUI.
+### Dodane
+- Rejestr 30 kierunkowych tras translacji dla C, Node.js, Pythona, Rusta, Kotlina
+  i Ruby oraz polecenia `cola translate routes` i `cola translate plan`.
+- Eksperymentalny adapter Python → Rust: jedna typowana funkcja, `return`,
+  ograniczone `if/else`, jawne odrzucanie nieobsługiwanej składni;
+  ograniczenie Python `int` → Rust `i64` udokumentowane.
+- Dokumentacja architektury translacji i integracji bibliotek
+  (`docs/language-interop.md`, `docs/first-adapter.md`, `translations/`).
+- Obsługa identyfikatorów języka Ruby i Node.js w manifestach pakietów.
+- Opcjonalny transport Tor SOCKS5 dla pobierania HTTP(S) (`cola transport-tor`).
+- Podpisy indeksów rejestrów Ed25519, zarządzanie zaufanymi kluczami,
+  wiele rejestrów HTTPS i synchronizacja dokładnych wersji z lockfile.
+- Nazwane repozytoria HTTPS, profile pakietów, historia transakcji,
+  blokada instalacji, generowanie lockfile i planowanie zależności przed instalacją.
+- Preflight narzędzi systemowych, runtime'ów i bibliotek natywnych;
+  rollback nowo zainstalowanych pakietów przy błędzie instalacji.
+- Ochrona reverse dependencies, `cola doctor` i eksport migawki `cola lock`.
+- Interaktywny terminalowy menedżer pakietów w stylu aptitude (`cola tui`)
+  z wyszukiwaniem, widokiem zainstalowanych, odświeżaniem, instalacją
+  i usuwaniem po potwierdzeniu planu.
+- Akcje cyklu życia OdRdza: deps, configure, build, test, check, install,
+  package, clean i rebuild.
+- Polecenia pakietów: download, outdated, check, freeze i zarządzanie cache;
+  aliasy w stylu apt/pip.
+- Szyfrowanie plików age (`cola crypto encrypt/decrypt`) i audyt toolchaina
+  (`cola audit`, także `--json`).
+- Integracja z Maltego (transformy).
 
-- Add an aptitude-style interactive terminal package manager (RDZA TUI) with search, installed-only view, refresh, install and confirmed removal.
+## [0.1.2] - 2026-12-26
 
-- Add OdRdza lifecycle actions: deps, configure, build, test, check, install, package, clean and rebuild.
-- Add RDZA package commands: download, outdated, check, freeze and cache management; add apt/pip-style aliases.
+Wydanie testowe (pre-release), binarka Android ARM64 w `releases/v0.1.2/`.
 
-- Extracted the RDZA Rust package manager into its own repository.
-- Added the `rdza-build` module with `rdza build` and `rdza clean` commands.
-- Added bilingual documentation and Rust CI checks.
+### Dodane
+- Rozbudowany silnik tłumaczeń i reprezentacja pośrednia (IR).
+- Obsługa deskryptorów OdRdza: `.rdza`, `.rdz`, `.rsni`.
+- Architektura Rust-first dla COLA, RDZA i OdRdza oraz kierunek rozwoju
+  budowania aplikacji Android w Rust.
+
+### Zmienione
+- Synchronizacja gałęzi `main` między GitLabem i GitHubem
+  (merge: synchronize GitLab main with COLA).
+
+## 2026-12-25 — od RDZY do COLI
+
+### Dodane
+- Początkowa migracja menedżera pakietów RDZA do osobnego repozytorium:
+  `Cargo.toml`, `src/main.rs`, rejestr `registry/index.json`,
+  dokumentacja PL/EN i workflow GitHub Actions.
+- Moduł `rdza-build` z poleceniami `rdza build` i `rdza clean`.
+- Skrypt bezpiecznej synchronizacji GitLab ↔ GitHub.
+- Zabezpieczenia ekstrakcji archiwów: walidacja ścieżek, odrzucanie linków
+  symbolicznych i twardych, weryfikacja SHA-256 (gałąź `fix/archive-security`).
+- Jednojobowe GitLab CI (`testy-rdza`: fmt-check, Clippy, testy, build release)
+  na `main` i merge requesty, bez auto-formatowania i pushowania z CI.
+
+### Zmienione
+- RDZA ewoluowała w COLĘ: prefiks `COLA_HOME`, `cola sync` z lockfile,
+  podpisy indeksów Ed25519, backendy budowania (Cargo, CMake, Make, npm,
+  Python, Gradle/Kotlin, OdRdza), `cola crypto`, transformy Maltego,
+  walidacja na Chimera Linux.
+- Hartowanie CI: poprawki checkoutu dla repozytorium SHA-256, toolchain
+  Chimera, opcjonalny skan Nikto tylko dla autoryzowanego celu stagingowego,
+  unikanie równoległych przebiegów formatera.
+- Walidacja Android ARM64 i formatowanie Rusta domknięte przed merge'em
+  gałęzi `fix/archive-security` do `main` (GitLab MR !4).
+
+### Naprawione
+- Domyślny rejestr wskazuje repozytorium RDZA-manager.
+- Formater CI nie pushuje już zmian na gałęzie i nie zapętla pipeline'ów.

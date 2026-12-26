@@ -1,15 +1,15 @@
 mod audit;
-mod crypto;
 mod build;
-mod odrdza;
+mod crypto;
 mod i18n;
+mod odrdza;
 mod tui;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -65,7 +65,9 @@ struct Application {
     runtime: Option<String>,
 }
 #[derive(Debug, Deserialize)]
-pub(crate) struct RegistryIndex { pub(crate) packages: Vec<RegistryPackage> }
+pub(crate) struct RegistryIndex {
+    pub(crate) packages: Vec<RegistryPackage>,
+}
 #[derive(Debug, Deserialize)]
 struct RegistrySignature {
     key_id: String,
@@ -103,45 +105,84 @@ fn target_for(arch: &str, os: &str) -> &'static str {
         _ => "unsupported-target",
     }
 }
-fn host_target() -> &'static str { target_for(env::consts::ARCH, env::consts::OS) }
-fn default_kind() -> String { "library".into() }
-fn default_language() -> String { "rust".into() }
-fn fail(message: impl std::fmt::Display) -> ! { eprintln!("cola: {message}"); process::exit(1); }
-fn valid_name(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
+fn host_target() -> &'static str {
+    target_for(env::consts::ARCH, env::consts::OS)
+}
+fn default_kind() -> String {
+    "library".into()
+}
+fn default_language() -> String {
+    "rust".into()
+}
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("cola: {message}");
+    process::exit(1);
+}
+fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
 fn root() -> PathBuf {
-    env::var_os("RDZA_HOME").map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).map(|p| p.join(".rdza")))
+    env::var_os("RDZA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME")
+                .or_else(|| env::var_os("USERPROFILE"))
+                .map(PathBuf::from)
+                .map(|p| p.join(".rdza"))
+        })
         .unwrap_or_else(|| fail("cannot locate home directory"))
 }
-fn packages_dir() -> PathBuf { root().join("packages") }
-fn package_dir(name: &str, version: &str) -> PathBuf { packages_dir().join(name).join(version) }
-fn config_path() -> PathBuf { root().join("config.toml") }
+fn packages_dir() -> PathBuf {
+    root().join("packages")
+}
+fn package_dir(name: &str, version: &str) -> PathBuf {
+    packages_dir().join(name).join(version)
+}
+fn config_path() -> PathBuf {
+    root().join("config.toml")
+}
 fn registry_urls() -> Vec<(String, String)> {
     if let Ok(url) = env::var("RDZA_REGISTRY") {
         return vec![("environment".into(), url)];
     }
-    let config: toml::Value = fs::read_to_string(config_path()).ok()
+    let config: toml::Value = fs::read_to_string(config_path())
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
     let mut repos = Vec::new();
     if let Some(table) = config.get("registries").and_then(toml::Value::as_table) {
         for (name, value) in table {
-            if let Some(url) = value.as_str() { repos.push((name.clone(), url.to_string())); }
+            if let Some(url) = value.as_str() {
+                repos.push((name.clone(), url.to_string()));
+            }
         }
     }
     if repos.is_empty() {
-        let legacy = config.get("registry").and_then(toml::Value::as_str)
+        let legacy = config
+            .get("registry")
+            .and_then(toml::Value::as_str)
             .map(str::to_owned)
-            .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into());
+            .unwrap_or_else(|| {
+                "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json"
+                    .into()
+            });
         repos.push(("default".into(), legacy));
     }
-    repos.sort_by(|a,b| a.0.cmp(&b.0));
+    repos.sort_by(|a, b| a.0.cmp(&b.0));
     repos
 }
 
 fn registry_url() -> String {
-    registry_urls().first().map(|(_,url)| url.clone())
-        .unwrap_or_else(|| "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json".into())
+    registry_urls()
+        .first()
+        .map(|(_, url)| url.clone())
+        .unwrap_or_else(|| {
+            "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json"
+                .into()
+        })
 }
 
 fn valid_tor_proxy(proxy: &str) -> bool {
@@ -149,27 +190,45 @@ fn valid_tor_proxy(proxy: &str) -> bool {
 }
 
 fn transport_tor_settings() -> Result<(bool, String), String> {
-    let config: toml::Value = fs::read_to_string(config_path()).ok()
+    let config: toml::Value = fs::read_to_string(config_path())
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
     let section = config.get("transport");
-    let enabled = section.and_then(|v| v.get("tor")).and_then(toml::Value::as_bool).unwrap_or(false);
-    let proxy = env::var("RDZA_TOR_PROXY").ok()
-        .or_else(|| section.and_then(|v| v.get("proxy")).and_then(toml::Value::as_str).map(str::to_owned))
+    let enabled = section
+        .and_then(|v| v.get("tor"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
+    let proxy = env::var("RDZA_TOR_PROXY")
+        .ok()
+        .or_else(|| {
+            section
+                .and_then(|v| v.get("proxy"))
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned)
+        })
         .unwrap_or_else(|| "socks5h://127.0.0.1:9050".into());
     Ok((enabled, proxy))
 }
 
 fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
     let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path).ok()
+    let mut config: toml::Value = fs::read_to_string(&path)
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
-    if config.get("transport").is_none() {
-        config.as_table_mut().unwrap().insert("transport".into(), toml::Value::Table(Default::default()));
+    if !config.is_table() {
+        return Err("COLA config must be a TOML table".into());
     }
-    let section = config.get_mut("transport").and_then(toml::Value::as_table_mut)
+    if config.get("transport").is_none() {
+        config
+            .as_table_mut()
+            .unwrap()
+            .insert("transport".into(), toml::Value::Table(Default::default()));
+    }
+    let section = config
+        .get_mut("transport")
+        .and_then(toml::Value::as_table_mut)
         .ok_or("[transport] must be a TOML table")?;
     section.insert("tor".into(), toml::Value::Boolean(enabled));
     if let Some(proxy) = proxy {
@@ -178,7 +237,10 @@ fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
         }
         section.insert("proxy".into(), toml::Value::String(proxy.to_string()));
     } else if section.get("proxy").is_none() {
-        section.insert("proxy".into(), toml::Value::String("socks5h://127.0.0.1:9050".into()));
+        section.insert(
+            "proxy".into(),
+            toml::Value::String("socks5h://127.0.0.1:9050".into()),
+        );
     }
     fs::create_dir_all(root()).map_err(|e| e.to_string())?;
     fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
@@ -227,102 +289,193 @@ fn client() -> Client {
     if let (true, proxy) = transport_tor_settings()
         .unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}")))
     {
-        if !valid_tor_proxy(&proxy) { fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor"); }
-        let proxy = reqwest::Proxy::all(&proxy).unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
+        if !valid_tor_proxy(&proxy) {
+            fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor");
+        }
+        let proxy = reqwest::Proxy::all(&proxy)
+            .unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
         builder = builder.proxy(proxy);
     }
     builder.build().unwrap_or_else(|e| fail(e))
 }
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
     let manifest_path = path.join("rdza.toml");
-    let text = fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let text = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
-    if !valid_name(&m.package.name) { return Err("invalid package.name".into()); }
-    Version::parse(&m.package.version).map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
-    if let Some(required) = m.package.rust_version.as_deref() {
-        Version::parse(required).map_err(|_| "package.rust-version must be a semantic version".to_string())?;
+    if !valid_name(&m.package.name) {
+        return Err("invalid package.name".into());
     }
-    if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) { return Err(format!("unsupported package.kind: {}", m.package.kind)); }
+    Version::parse(&m.package.version)
+        .map_err(|_| "package.version must be semantic version (e.g. 1.2.3)".to_string())?;
+    if let Some(required) = m.package.rust_version.as_deref() {
+        Version::parse(required)
+            .map_err(|_| "package.rust-version must be a semantic version".to_string())?;
+    }
+    if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) {
+        return Err(format!("unsupported package.kind: {}", m.package.kind));
+    }
     if !["rust", "python", "node", "kotlin", "c", "native"].contains(&m.package.language.as_str()) {
-        return Err(format!("unsupported package.language: {}", m.package.language));
+        return Err(format!(
+            "unsupported package.language: {}",
+            m.package.language
+        ));
     }
     for (dependency, requirement) in &m.dependencies {
-        if !valid_name(dependency) { return Err(format!("invalid dependency name: {dependency}")); }
-        VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
+        if !valid_name(dependency) {
+            return Err(format!("invalid dependency name: {dependency}"));
+        }
+        VersionReq::parse(requirement)
+            .map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
     }
     if m.package.kind == "application" {
-        let app = m.application.as_ref().ok_or("application packages must declare [application]")?;
+        let app = m
+            .application
+            .as_ref()
+            .ok_or("application packages must declare [application]")?;
         if m.package.language != "rust" && m.package.language != "native" {
-            if app.runtime.as_deref().unwrap_or("").is_empty() { return Err("non-Rust applications must declare application.runtime".into()); }
-            if app.entrypoint.as_deref().unwrap_or("").is_empty() { return Err("non-Rust applications must declare application.entrypoint".into()); }
+            if app.runtime.as_deref().unwrap_or("").is_empty() {
+                return Err("non-Rust applications must declare application.runtime".into());
+            }
+            if app.entrypoint.as_deref().unwrap_or("").is_empty() {
+                return Err("non-Rust applications must declare application.entrypoint".into());
+            }
         }
         if m.package.language == "native" && app.entrypoint.as_deref().unwrap_or("").is_empty() {
             return Err("native applications must declare application.entrypoint".into());
         }
     }
     if m.package.language == "native" {
-        let target = m.package.target.as_deref().ok_or("native packages must declare package.target")?;
+        let target = m
+            .package
+            .target
+            .as_deref()
+            .ok_or("native packages must declare package.target")?;
         let host = host_target();
-        if target != host { return Err(format!("package target '{target}' does not match this system '{host}'")); }
+        if target != host {
+            return Err(format!(
+                "package target '{target}' does not match this system '{host}'"
+            ));
+        }
     }
     Ok(m)
 }
 fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
-        let entry = entry?; let path = entry.path(); let name = entry.file_name();
-        if name == ".git" || name == "target" { continue; }
-        let dest = to.join(name); let ty = entry.file_type()?;
-        if ty.is_symlink() { continue; }
-        if ty.is_dir() { copy_tree(&path, &dest)?; } else if ty.is_file() { fs::copy(&path, &dest)?; }
+        let entry = entry?;
+        let path = entry.path();
+        let name = entry.file_name();
+        if name == ".git" || name == "target" {
+            continue;
+        }
+        let dest = to.join(name);
+        let ty = entry.file_type()?;
+        if ty.is_symlink() {
+            continue;
+        }
+        if ty.is_dir() {
+            copy_tree(&path, &dest)?;
+        } else if ty.is_file() {
+            fs::copy(&path, &dest)?;
+        }
     }
     Ok(())
 }
 fn installed() -> io::Result<Vec<(String, String, String, String)>> {
-    let mut rows = Vec::new(); let base = packages_dir();
-    if !base.exists() { return Ok(rows); }
+    let mut rows = Vec::new();
+    let base = packages_dir();
+    if !base.exists() {
+        return Ok(rows);
+    }
     for p in fs::read_dir(base)? {
-        let p = p?; if !p.file_type()?.is_dir() { continue; }
+        let p = p?;
+        if !p.file_type()?.is_dir() {
+            continue;
+        }
         for v in fs::read_dir(p.path())? {
-            let v = v?; if !v.file_type()?.is_dir() { continue; }
+            let v = v?;
+            if !v.file_type()?.is_dir() {
+                continue;
+            }
             if let Ok(m) = read_manifest(&v.path()) {
-                rows.push((m.package.name, m.package.version, m.package.kind, m.package.description));
+                rows.push((
+                    m.package.name,
+                    m.package.version,
+                    m.package.kind,
+                    m.package.description,
+                ));
             }
         }
     }
-    rows.sort(); Ok(rows)
+    rows.sort();
+    Ok(rows)
 }
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
 fn download(url: &str) -> Result<Vec<u8>, String> {
-    let response = client().get(url).send().map_err(|e| format!("download {url}: {e}"))?
-        .error_for_status().map_err(|e| format!("HTTP error for {url}: {e}"))?;
-    if response.content_length().is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
-        return Err(format!("download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"));
+    let response = client()
+        .get(url)
+        .send()
+        .map_err(|e| format!("download {url}: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("HTTP error for {url}: {e}"))?;
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_DOWNLOAD_BYTES)
+    {
+        return Err(format!(
+            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
+        ));
     }
     let mut bytes = Vec::new();
-    response.take(MAX_DOWNLOAD_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    response
+        .take(MAX_DOWNLOAD_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
-        return Err(format!("download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"));
+        return Err(format!(
+            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
+        ));
     }
     Ok(bytes)
 }
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 fn temp_dir(label: &str) -> PathBuf {
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    root().join("tmp").join(format!("{label}-{}-{nonce}", process::id()))
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    root()
+        .join("tmp")
+        .join(format!("{label}-{}-{nonce}", process::id()))
 }
 fn validate_archive(bytes: &[u8]) -> Result<(), String> {
     let decoder = GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
-    let entries = archive.entries().map_err(|e| format!("invalid package archive: {e}"))?;
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("invalid package archive: {e}"))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("invalid package archive entry: {e}"))?;
-        let path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?;
-        if path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
-            return Err(format!("archive path escapes package directory: {}", path.display()));
+        let path = entry
+            .path()
+            .map_err(|e| format!("invalid archive path: {e}"))?;
+        if path.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            return Err(format!(
+                "archive path escapes package directory: {}",
+                path.display()
+            ));
         }
         let kind = entry.header().entry_type();
         if kind.is_symlink() || kind.is_hard_link() {
@@ -336,12 +489,20 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let decoder = GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
-    archive.unpack(dest).map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
+    archive
+        .unpack(dest)
+        .map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
     // Registry archives may have a single top-level directory.
-    let entries: Vec<_> = fs::read_dir(dest).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    let entries: Vec<_> = fs::read_dir(dest)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
     if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
         let nested = entries[0].path();
-        let children: Vec<_> = fs::read_dir(&nested).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        let children: Vec<_> = fs::read_dir(&nested)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
         for child in children {
             let target = dest.join(child.file_name());
             fs::rename(child.path(), target).map_err(|e| e.to_string())?;
@@ -351,43 +512,71 @@ fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     Ok(())
 }
 fn require_registry_signatures() -> bool {
-    if env::var("RDZA_REQUIRE_SIGNATURES").map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false) {
+    if env::var("RDZA_REQUIRE_SIGNATURES")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
         return true;
     }
-    fs::read_to_string(config_path()).ok()
+    fs::read_to_string(config_path())
+        .ok()
         .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
-        .and_then(|value| value.get("require_signatures").and_then(toml::Value::as_bool))
+        .and_then(|value| {
+            value
+                .get("require_signatures")
+                .and_then(toml::Value::as_bool)
+        })
         .unwrap_or(false)
 }
 
-fn verify_registry_index(_bytes: &[u8], wire: &RegistryIndexWire, repository: &str) -> Result<(), String> {
+fn verify_registry_index(
+    _bytes: &[u8],
+    wire: &RegistryIndexWire,
+    repository: &str,
+) -> Result<(), String> {
     let Some(signature) = &wire.signature else {
         return if require_registry_signatures() {
-            Err(format!("repository '{repository}' has an unsigned index; signatures are required"))
+            Err(format!(
+                "repository '{repository}' has an unsigned index; signatures are required"
+            ))
         } else {
             eprintln!("cola: warning: repository '{repository}' index is unsigned");
             Ok(())
         };
     };
-    let config: toml::Value = fs::read_to_string(config_path()).ok()
+    let config: toml::Value = fs::read_to_string(config_path())
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    let encoded = config.get("trusted_keys").and_then(toml::Value::as_table)
-        .and_then(|keys| keys.get(&signature.key_id)).and_then(toml::Value::as_str)
-        .ok_or_else(|| format!("unknown signing key '{}' for repository '{repository}'", signature.key_id))?;
-    let public_bytes = BASE64.decode(encoded).map_err(|e| format!("invalid trusted key '{}': {e}", signature.key_id))?;
-    let public_array: [u8; 32] = public_bytes.try_into()
+    let encoded = config
+        .get("trusted_keys")
+        .and_then(toml::Value::as_table)
+        .and_then(|keys| keys.get(&signature.key_id))
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| {
+            format!(
+                "unknown signing key '{}' for repository '{repository}'",
+                signature.key_id
+            )
+        })?;
+    let public_bytes = BASE64
+        .decode(encoded)
+        .map_err(|e| format!("invalid trusted key '{}': {e}", signature.key_id))?;
+    let public_array: [u8; 32] = public_bytes
+        .try_into()
         .map_err(|_| format!("trusted key '{}' must decode to 32 bytes", signature.key_id))?;
     let key = VerifyingKey::from_bytes(&public_array)
         .map_err(|e| format!("invalid Ed25519 public key '{}': {e}", signature.key_id))?;
-    let signature_bytes = BASE64.decode(&signature.signature)
+    let signature_bytes = BASE64
+        .decode(&signature.signature)
         .map_err(|e| format!("invalid index signature: {e}"))?;
     let signature = Signature::from_slice(&signature_bytes)
         .map_err(|e| format!("invalid Ed25519 signature: {e}"))?;
     let payload = serde_json::to_vec(&wire.packages)
         .map_err(|e| format!("cannot canonicalize registry package list: {e}"))?;
-    key.verify(&payload, &signature)
-        .map_err(|_| format!("Ed25519 signature verification failed for repository '{repository}'"))?;
+    key.verify(&payload, &signature).map_err(|_| {
+        format!("Ed25519 signature verification failed for repository '{repository}'")
+    })?;
     Ok(())
 }
 
@@ -407,7 +596,9 @@ fn fetch_index() -> Result<RegistryIndex, String> {
             Ok(packages) => {
                 successful += 1;
                 for release in packages {
-                    merged.entry((release.name.clone(), release.version.clone())).or_insert(release);
+                    merged
+                        .entry((release.name.clone(), release.version.clone()))
+                        .or_insert(release);
                 }
             }
             Err(error) => {
@@ -416,15 +607,36 @@ fn fetch_index() -> Result<RegistryIndex, String> {
             }
         }
     }
-    if successful == 0 { return Err(format!("all package repositories failed: {}", errors.join("; "))); }
-    Ok(RegistryIndex { packages: merged.into_values().collect() })
+    if successful == 0 {
+        return Err(format!(
+            "all package repositories failed: {}",
+            errors.join("; ")
+        ));
+    }
+    Ok(RegistryIndex {
+        packages: merged.into_values().collect(),
+    })
 }
 
-fn choose_version(index: &RegistryIndex, name: &str, requirement: &str) -> Result<RegistryPackage, String> {
-    let req = VersionReq::parse(requirement).map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
-    index.packages.iter().filter(|p| p.name == name)
-        .filter_map(|p| Version::parse(&p.version).ok().filter(|v| req.matches(v)).map(|v| (v,p)))
-        .max_by(|a,b| a.0.cmp(&b.0)).map(|(_,p)| p.clone())
+fn choose_version(
+    index: &RegistryIndex,
+    name: &str,
+    requirement: &str,
+) -> Result<RegistryPackage, String> {
+    let req = VersionReq::parse(requirement)
+        .map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
+    index
+        .packages
+        .iter()
+        .filter(|p| p.name == name)
+        .filter_map(|p| {
+            Version::parse(&p.version)
+                .ok()
+                .filter(|v| req.matches(v))
+                .map(|v| (v, p))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p.clone())
         .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
 }
 fn executable_on_path(name: &str) -> bool {
@@ -432,30 +644,52 @@ fn executable_on_path(name: &str) -> bool {
     if candidate.components().count() > 1 {
         return candidate.is_file();
     }
-    env::var_os("PATH").map(|paths| env::split_paths(&paths).any(|dir| {
-        let path = dir.join(name);
-        path.is_file() || (cfg!(windows) && dir.join(format!("{name}.exe")).is_file())
-    })).unwrap_or(false)
+    env::var_os("PATH")
+        .map(|paths| {
+            env::split_paths(&paths).any(|dir| {
+                let path = dir.join(name);
+                path.is_file() || (cfg!(windows) && dir.join(format!("{name}.exe")).is_file())
+            })
+        })
+        .unwrap_or(false)
 }
 
 fn check_system_requirements(manifest: &Manifest) -> Result<(), String> {
     let mut missing = Vec::new();
-    for tool in manifest.requirements.tools.iter().chain(manifest.requirements.runtimes.iter()) {
-        if !executable_on_path(tool) { missing.push(format!("tool/runtime: {tool}")); }
+    for tool in manifest
+        .requirements
+        .tools
+        .iter()
+        .chain(manifest.requirements.runtimes.iter())
+    {
+        if !executable_on_path(tool) {
+            missing.push(format!("tool/runtime: {tool}"));
+        }
     }
     if !manifest.requirements.libraries.is_empty() {
         if !executable_on_path("pkg-config") && !executable_on_path("pkgconf") {
             missing.push("pkg-config (needed to check native libraries)".into());
         } else {
-            let checker = if executable_on_path("pkg-config") { "pkg-config" } else { "pkgconf" };
+            let checker = if executable_on_path("pkg-config") {
+                "pkg-config"
+            } else {
+                "pkgconf"
+            };
             for library in &manifest.requirements.libraries {
-                let ok = Command::new(checker).args(["--exists", library]).status()
-                    .map(|s| s.success()).unwrap_or(false);
-                if !ok { missing.push(format!("native library: {library} (pkg-config)")); }
+                let ok = Command::new(checker)
+                    .args(["--exists", library])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if !ok {
+                    missing.push(format!("native library: {library} (pkg-config)"));
+                }
             }
         }
     }
-    if missing.is_empty() { Ok(()) } else {
+    if missing.is_empty() {
+        Ok(())
+    } else {
         Err(format!("missing system requirements for {} {}:\n  - {}\nInstall these prerequisites before retrying.",
             manifest.package.name, manifest.package.version, missing.join("\n  - ")))
     }
@@ -469,8 +703,12 @@ fn preflight_release(
     plan: &mut Vec<String>,
 ) -> Result<(), String> {
     let identity = format!("{}@{}", release.name, release.version);
-    if checked.contains(&identity) || package_dir(&release.name, &release.version).exists() { return Ok(()); }
-    if !visiting.insert(identity.clone()) { return Err(format!("dependency cycle detected at {identity}")); }
+    if checked.contains(&identity) || package_dir(&release.name, &release.version).exists() {
+        return Ok(());
+    }
+    if !visiting.insert(identity.clone()) {
+        return Err(format!("dependency cycle detected at {identity}"));
+    }
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
     if expected.len() != 64 || sha256(&bytes) != expected {
@@ -482,11 +720,15 @@ fn preflight_release(
         unpack_archive(&bytes, &temp)?;
         let manifest = read_manifest(&temp)?;
         if manifest.package.name != release.name || manifest.package.version != release.version {
-            return Err(format!("registry metadata does not match manifest for {identity}"));
+            return Err(format!(
+                "registry metadata does not match manifest for {identity}"
+            ));
         }
         check_system_requirements(&manifest)?;
         for (dep, requirement) in &manifest.dependencies {
-            if !valid_name(dep) { return Err(format!("invalid dependency name: {dep}")); }
+            if !valid_name(dep) {
+                return Err(format!("invalid dependency name: {dep}"));
+            }
             let dependency = choose_version(index, dep, requirement)?;
             preflight_release(&dependency, index, visiting, checked, plan)?;
         }
@@ -508,8 +750,12 @@ fn resolve_release_graph(
     resolved: &mut Vec<RegistryPackage>,
 ) -> Result<(), String> {
     let identity = format!("{}@{}", release.name, release.version);
-    if checked.contains(&identity) { return Ok(()); }
-    if !visiting.insert(identity.clone()) { return Err(format!("dependency cycle detected at {identity}")); }
+    if checked.contains(&identity) {
+        return Ok(());
+    }
+    if !visiting.insert(identity.clone()) {
+        return Err(format!("dependency cycle detected at {identity}"));
+    }
     let installed_path = package_dir(&release.name, &release.version);
     let (manifest, temp) = if installed_path.exists() {
         (read_manifest(&installed_path)?, None)
@@ -526,7 +772,9 @@ fn resolve_release_graph(
     };
     let result = (|| -> Result<(), String> {
         if manifest.package.name != release.name || manifest.package.version != release.version {
-            return Err(format!("registry metadata does not match manifest for {identity}"));
+            return Err(format!(
+                "registry metadata does not match manifest for {identity}"
+            ));
         }
         check_system_requirements(&manifest)?;
         for (dep, requirement) in &manifest.dependencies {
@@ -536,7 +784,9 @@ fn resolve_release_graph(
         resolved.push(release.clone());
         Ok(())
     })();
-    if let Some(temp) = temp { let _ = fs::remove_dir_all(temp); }
+    if let Some(temp) = temp {
+        let _ = fs::remove_dir_all(temp);
+    }
     visiting.remove(&identity);
     result?;
     checked.insert(identity);
@@ -552,8 +802,12 @@ fn preflight_local(
 ) -> Result<(), String> {
     let manifest = read_manifest(source)?;
     let identity = format!("{}@{}", manifest.package.name, manifest.package.version);
-    if checked.contains(&identity) { return Ok(()); }
-    if !visiting.insert(identity.clone()) { return Err(format!("dependency cycle detected at {identity}")); }
+    if checked.contains(&identity) {
+        return Ok(());
+    }
+    if !visiting.insert(identity.clone()) {
+        return Err(format!("dependency cycle detected at {identity}"));
+    }
     check_system_requirements(&manifest)?;
     for (dep, requirement) in &manifest.dependencies {
         let idx = index.ok_or_else(|| format!("{identity} requires registry dependency {dep} {requirement}, but registry is unavailable"))?;
@@ -569,8 +823,11 @@ fn preflight_local(
 }
 
 fn installed_identities() -> Result<BTreeSet<String>, String> {
-    Ok(installed().map_err(|e| e.to_string())?.into_iter()
-        .map(|(name, version, _, _)| format!("{name}@{version}")).collect())
+    Ok(installed()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(name, version, _, _)| format!("{name}@{version}"))
+        .collect())
 }
 
 struct TransactionLock(PathBuf);
@@ -578,43 +835,68 @@ impl TransactionLock {
     fn acquire() -> Result<Self, String> {
         fs::create_dir_all(root()).map_err(|e| e.to_string())?;
         let path = root().join("install.lock");
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
-            .map_err(|e| format!("another COLA transaction may be running ({}): {e}", path.display()))?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|e| {
+                format!(
+                    "another COLA transaction may be running ({}): {e}",
+                    path.display()
+                )
+            })?;
         use std::io::Write;
         writeln!(file, "pid={}", process::id()).map_err(|e| e.to_string())?;
         Ok(Self(path))
     }
 }
 impl Drop for TransactionLock {
-    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 fn append_history(action: &str, packages: &[String]) -> Result<(), String> {
     use std::io::Write;
     fs::create_dir_all(root()).map_err(|e| e.to_string())?;
     let path = root().join("history.log");
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(&path)
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
         .map_err(|e| format!("cannot open history log: {e}"))?;
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     writeln!(file, "{timestamp}\t{action}\t{}", packages.join(","))
         .map_err(|e| format!("cannot append history: {e}"))
 }
 
 fn show_history() -> Result<(), String> {
     let path = root().join("history.log");
-    if !path.exists() { println!("No COLA history yet."); return Ok(()); }
+    if !path.exists() {
+        println!("No COLA history yet.");
+        return Ok(());
+    }
     let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    for line in text.lines() { println!("{line}"); }
+    for line in text.lines() {
+        println!("{line}");
+    }
     Ok(())
 }
 
 fn package_directories() -> Result<BTreeSet<PathBuf>, String> {
     let base = packages_dir();
     let mut paths = BTreeSet::new();
-    if !base.exists() { return Ok(paths); }
+    if !base.exists() {
+        return Ok(paths);
+    }
     for package in fs::read_dir(&base).map_err(|e| e.to_string())? {
         let package = package.map_err(|e| e.to_string())?;
-        if !package.file_type().map_err(|e| e.to_string())?.is_dir() { continue; }
+        if !package.file_type().map_err(|e| e.to_string())?.is_dir() {
+            continue;
+        }
         for version in fs::read_dir(package.path()).map_err(|e| e.to_string())? {
             let version = version.map_err(|e| e.to_string())?;
             if version.file_type().map_err(|e| e.to_string())?.is_dir() {
@@ -626,7 +908,9 @@ fn package_directories() -> Result<BTreeSet<PathBuf>, String> {
 }
 
 fn install_transaction<F>(install: F) -> Result<(), String>
-where F: FnOnce() -> Result<(), String> {
+where
+    F: FnOnce() -> Result<(), String>,
+{
     let _lock = TransactionLock::acquire()?;
     let before_paths = package_directories()?;
     let before = installed_identities()?;
@@ -635,28 +919,43 @@ where F: FnOnce() -> Result<(), String> {
         let mut rollback_errors = Vec::new();
         for path in after_paths.difference(&before_paths) {
             if let Err(e) = fs::remove_dir_all(path) {
-                if path.exists() { rollback_errors.push(format!("{}: {e}", path.display())); }
+                if path.exists() {
+                    rollback_errors.push(format!("{}: {e}", path.display()));
+                }
             }
         }
         if rollback_errors.is_empty() {
-            return Err(format!("{error}\nTransaction rolled back; previously installed packages were preserved."));
+            return Err(format!(
+                "{error}\nTransaction rolled back; previously installed packages were preserved."
+            ));
         }
-        return Err(format!("{error}\nRollback incomplete: {}", rollback_errors.join("; ")));
+        return Err(format!(
+            "{error}\nRollback incomplete: {}",
+            rollback_errors.join("; ")
+        ));
     }
     let after = installed_identities()?;
     let added: Vec<String> = after.difference(&before).cloned().collect();
-    if !added.is_empty() { let _ = append_history("install", &added); }
+    if !added.is_empty() {
+        let _ = append_history("install", &added);
+    }
     Ok(())
 }
 
-fn install_registry_transaction_with_output(release: &RegistryPackage, index: &RegistryIndex, show_plan: bool) -> Result<(), String> {
+fn install_registry_transaction_with_output(
+    release: &RegistryPackage,
+    index: &RegistryIndex,
+    show_plan: bool,
+) -> Result<(), String> {
     let mut visiting = BTreeSet::new();
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
     preflight_release(release, index, &mut visiting, &mut checked, &mut plan)?;
     if show_plan {
         println!("Install plan (dependencies first):");
-        for item in &plan { println!("  + {item}"); }
+        for item in &plan {
+            println!("  + {item}");
+        }
     }
     install_transaction(|| {
         let mut visiting = BTreeSet::new();
@@ -664,74 +963,143 @@ fn install_registry_transaction_with_output(release: &RegistryPackage, index: &R
     })
 }
 
-fn install_registry_transaction(release: &RegistryPackage, index: &RegistryIndex) -> Result<(), String> {
+fn install_registry_transaction(
+    release: &RegistryPackage,
+    index: &RegistryIndex,
+) -> Result<(), String> {
     install_registry_transaction_with_output(release, index, true)
 }
 
-fn install_local(source: &Path, visiting: &mut BTreeSet<String>, index: Option<&RegistryIndex>) -> Result<(), String> {
+fn install_local(
+    source: &Path,
+    visiting: &mut BTreeSet<String>,
+    index: Option<&RegistryIndex>,
+) -> Result<(), String> {
     let manifest = read_manifest(source)?;
-    let name = manifest.package.name.clone(); let version = manifest.package.version.clone();
+    let name = manifest.package.name.clone();
+    let version = manifest.package.version.clone();
     let identity = format!("{name}@{version}");
-    if visiting.contains(&identity) { return Err(format!("dependency cycle detected at {identity}")); }
+    if visiting.contains(&identity) {
+        return Err(format!("dependency cycle detected at {identity}"));
+    }
     let dest = package_dir(&name, &version);
-    if dest.exists() { println!("{}", i18n::tr("already_installed", &identity)); return Ok(()); }
+    if dest.exists() {
+        println!("{}", i18n::tr("already_installed", &identity));
+        return Ok(());
+    }
     visiting.insert(identity.clone());
     if !manifest.dependencies.is_empty() {
-        let idx = match index { Some(i) => i, None => return Err(format!("{identity} has dependencies; a registry index is required")) };
+        let idx = match index {
+            Some(i) => i,
+            None => {
+                return Err(format!(
+                    "{identity} has dependencies; a registry index is required"
+                ))
+            }
+        };
         for (dep, requirement) in &manifest.dependencies {
-            if !valid_name(dep) { return Err(format!("invalid dependency name: {dep}")); }
+            if !valid_name(dep) {
+                return Err(format!("invalid dependency name: {dep}"));
+            }
             let release = choose_version(idx, dep, requirement)?;
             install_registry_release(&release, visiting, idx)?;
         }
     }
-    if let Some(parent) = dest.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     copy_tree(source, &dest).map_err(|e| e.to_string())?;
     if manifest.package.kind == "application" && manifest.package.language == "rust" {
-        let status = Command::new("cargo").args(["build", "--release"]).current_dir(&dest).status()
+        let status = Command::new("cargo")
+            .args(["build", "--release"])
+            .current_dir(&dest)
+            .status()
             .map_err(|e| format!("cannot start cargo build: {e}"))?;
-        if !status.success() { let _ = fs::remove_dir_all(&dest); return Err(format!("Cargo build failed for {identity}")); }
+        if !status.success() {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(format!("Cargo build failed for {identity}"));
+        }
     }
-    println!("{} [{}]", i18n::tr("installed", &identity), manifest.package.kind);
+    println!(
+        "{} [{}]",
+        i18n::tr("installed", &identity),
+        manifest.package.kind
+    );
     visiting.remove(&identity);
     Ok(())
 }
-fn install_registry_release(release: &RegistryPackage, visiting: &mut BTreeSet<String>, index: &RegistryIndex) -> Result<(), String> {
+fn install_registry_release(
+    release: &RegistryPackage,
+    visiting: &mut BTreeSet<String>,
+    index: &RegistryIndex,
+) -> Result<(), String> {
     let dest = package_dir(&release.name, &release.version);
-    if dest.exists() { return Ok(()); }
+    if dest.exists() {
+        return Ok(());
+    }
     let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || sha256(&bytes) != expected { return Err(format!("SHA-256 verification failed for {} {}", release.name, release.version)); }
-    let temp = temp_dir(&release.name); let _ = fs::remove_dir_all(&temp);
+    if expected.len() != 64 || sha256(&bytes) != expected {
+        return Err(format!(
+            "SHA-256 verification failed for {} {}",
+            release.name, release.version
+        ));
+    }
+    let temp = temp_dir(&release.name);
+    let _ = fs::remove_dir_all(&temp);
     unpack_archive(&bytes, &temp)?;
     let manifest = read_manifest(&temp)?;
     if manifest.package.name != release.name || manifest.package.version != release.version {
-        let _ = fs::remove_dir_all(&temp); return Err("registry metadata does not match package manifest".into());
+        let _ = fs::remove_dir_all(&temp);
+        return Err("registry metadata does not match package manifest".into());
     }
     install_local(&temp, visiting, Some(index))?;
     let _ = fs::remove_dir_all(&temp);
     Ok(())
 }
 fn install_git(url: &str, visiting: &mut BTreeSet<String>) -> Result<(), String> {
-    let temp = temp_dir("git-package"); let _ = fs::remove_dir_all(&temp);
-    let status = Command::new("git").args(["clone", "--depth", "1", url, temp.to_str().ok_or("invalid temporary path")?]).status()
+    let temp = temp_dir("git-package");
+    let _ = fs::remove_dir_all(&temp);
+    let status = Command::new("git")
+        .args([
+            "clone",
+            "--depth",
+            "1",
+            url,
+            temp.to_str().ok_or("invalid temporary path")?,
+        ])
+        .status()
         .map_err(|e| format!("cannot start git: {e}"))?;
-    if !status.success() { return Err("git clone failed".into()); }
+    if !status.success() {
+        return Err("git clone failed".into());
+    }
     let index = fetch_index().ok();
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
-    let result = preflight_local(&temp, index.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)
-        .and_then(|_| install_transaction(|| install_local(&temp, visiting, index.as_ref())));
-    let _ = fs::remove_dir_all(&temp); result
+    let result = preflight_local(
+        &temp,
+        index.as_ref(),
+        &mut BTreeSet::new(),
+        &mut checked,
+        &mut plan,
+    )
+    .and_then(|_| install_transaction(|| install_local(&temp, visiting, index.as_ref())));
+    let _ = fs::remove_dir_all(&temp);
+    result
 }
 fn safe_package_path(root: &Path, relative: &Path, label: &str) -> Result<PathBuf, String> {
     if relative.as_os_str().is_empty()
         || relative.is_absolute()
-        || relative.components().any(|part| matches!(
-            part,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ))
+        || relative.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
     {
-        return Err(format!("{label} must be a relative path inside the installed package"));
+        return Err(format!(
+            "{label} must be a relative path inside the installed package"
+        ));
     }
     let root_real = fs::canonicalize(root)
         .map_err(|e| format!("cannot resolve package directory {}: {e}", root.display()))?;
@@ -748,30 +1116,39 @@ fn safe_package_path(root: &Path, relative: &Path, label: &str) -> Result<PathBu
 
 fn run_app(name: &str, args: &[String]) -> Result<(), String> {
     let rows = installed().map_err(|e| e.to_string())?;
-    let (_, version, _, _) = rows.iter().rev()
+    let (_, version, _, _) = rows
+        .iter()
+        .rev()
         .find(|(installed_name, _, kind, _)| installed_name == name && kind == "application")
         .ok_or_else(|| format!("application not installed: {name}"))?;
     let dir = package_dir(name, version);
     let manifest = read_manifest(&dir)?;
-    let app = manifest.application.ok_or("application manifest section is required")?;
-    let (program, mut command_args): (String, Vec<String>) =
-        if manifest.package.language == "rust" {
-            let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
-            let relative = Path::new("target").join("release").join(bin);
-            let executable = safe_package_path(&dir, &relative, "application.bin")?;
-            (executable.to_string_lossy().into_owned(), Vec::new())
-        } else if manifest.package.language == "native" {
-            let entry = app.entrypoint.ok_or("native application requires application.entrypoint")?;
-            let executable = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
-            (executable.to_string_lossy().into_owned(), Vec::new())
-        } else {
-            let runtime = app.runtime.ok_or("application.runtime is required")?;
-            let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
-            let script = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
-            (runtime, vec![script.to_string_lossy().into_owned()])
-        };
+    let app = manifest
+        .application
+        .ok_or("application manifest section is required")?;
+    let (program, mut command_args): (String, Vec<String>) = if manifest.package.language == "rust"
+    {
+        let bin = app.bin.unwrap_or_else(|| name.replace('-', "_"));
+        let relative = Path::new("target").join("release").join(bin);
+        let executable = safe_package_path(&dir, &relative, "application.bin")?;
+        (executable.to_string_lossy().into_owned(), Vec::new())
+    } else if manifest.package.language == "native" {
+        let entry = app
+            .entrypoint
+            .ok_or("native application requires application.entrypoint")?;
+        let executable = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
+        (executable.to_string_lossy().into_owned(), Vec::new())
+    } else {
+        let runtime = app.runtime.ok_or("application.runtime is required")?;
+        let entry = app.entrypoint.ok_or("application.entrypoint is required")?;
+        let script = safe_package_path(&dir, Path::new(&entry), "application.entrypoint")?;
+        (runtime, vec![script.to_string_lossy().into_owned()])
+    };
     command_args.extend_from_slice(args);
-    let status = Command::new(program).args(command_args).status().map_err(|e| e.to_string())?;
+    let status = Command::new(program)
+        .args(command_args)
+        .status()
+        .map_err(|e| e.to_string())?;
     if !status.success() {
         return Err(format!("application exited with {status}"));
     }
@@ -779,12 +1156,17 @@ fn run_app(name: &str, args: &[String]) -> Result<(), String> {
 }
 fn download_package(spec: &str) -> Result<PathBuf, String> {
     let (name, requirement) = spec.split_once('@').unwrap_or((spec, "*"));
-    if !valid_name(name) { return Err("invalid package name".into()); }
+    if !valid_name(name) {
+        return Err("invalid package name".into());
+    }
     let index = fetch_index()?;
     let release = choose_version(&index, name, requirement)?;
     let bytes = download(&release.url)?;
     if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
-        return Err(format!("SHA-256 verification failed for {name} {}", release.version));
+        return Err(format!(
+            "SHA-256 verification failed for {name} {}",
+            release.version
+        ));
     }
     let cache = root().join("cache");
     fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
@@ -806,27 +1188,44 @@ fn profile_command(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str).unwrap_or("list");
     match action {
         "list" | "ls" => {
-            let dir = env::current_dir().map_err(|e| e.to_string())?.join("profiles");
-            if !dir.exists() { println!("No ./profiles directory. Create one with profile TOML files."); return Ok(()); }
+            let dir = env::current_dir()
+                .map_err(|e| e.to_string())?
+                .join("profiles");
+            if !dir.exists() {
+                println!("No ./profiles directory. Create one with profile TOML files.");
+                return Ok(());
+            }
             let mut files = Vec::new();
             for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
                 let entry = entry.map_err(|e| e.to_string())?;
-                if entry.path().extension().and_then(|v| v.to_str()) == Some("toml") { files.push(entry.path()); }
+                if entry.path().extension().and_then(|v| v.to_str()) == Some("toml") {
+                    files.push(entry.path());
+                }
             }
             files.sort();
-            for path in files { println!("{}", path.display()); }
+            for path in files {
+                println!("{}", path.display());
+            }
             Ok(())
         }
         "show" | "install" => {
-            let path = PathBuf::from(args.get(1).ok_or("usage: cola profile show|install <FILE.toml>")?);
+            let path = PathBuf::from(
+                args.get(1)
+                    .ok_or("usage: cola profile show|install <FILE.toml>")?,
+            );
             let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let profile: PackageProfile = toml::from_str(&text).map_err(|e| format!("invalid profile: {e}"))?;
+            let profile: PackageProfile =
+                toml::from_str(&text).map_err(|e| format!("invalid profile: {e}"))?;
             if action == "show" {
                 println!("{}\n{}\nPackages:", profile.name, profile.description);
-                for package in profile.packages { println!("  {package}"); }
+                for package in profile.packages {
+                    println!("  {package}");
+                }
                 return Ok(());
             }
-            if profile.packages.is_empty() { return Err("profile contains no packages".into()); }
+            if profile.packages.is_empty() {
+                return Err("profile contains no packages".into());
+            }
             let index = fetch_index()?;
             let mut releases = Vec::new();
             let mut visiting = BTreeSet::new();
@@ -834,13 +1233,21 @@ fn profile_command(args: &[String]) -> Result<(), String> {
             let mut plan = Vec::new();
             for spec in &profile.packages {
                 let (name, requirement) = spec.split_once('@').unwrap_or((spec.as_str(), "*"));
-                if !valid_name(name) { return Err(format!("invalid package in profile: {spec}")); }
+                if !valid_name(name) {
+                    return Err(format!("invalid package in profile: {spec}"));
+                }
                 let release = choose_version(&index, name, requirement)?;
                 preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
                 releases.push(release);
             }
-            println!("Profile: {} — {} package(s) to install", profile.name, plan.len());
-            for item in &plan { println!("  + {item}"); }
+            println!(
+                "Profile: {} — {} package(s) to install",
+                profile.name,
+                plan.len()
+            );
+            for item in &plan {
+                println!("  + {item}");
+            }
             install_transaction(|| {
                 for release in &releases {
                     install_registry_release(release, &mut BTreeSet::new(), &index)?;
@@ -850,23 +1257,30 @@ fn profile_command(args: &[String]) -> Result<(), String> {
             println!("Profile '{}' installed.", profile.name);
             Ok(())
         }
-        other => Err(format!("unknown profile action '{other}' (available: list, show, install)")),
+        other => Err(format!(
+            "unknown profile action '{other}' (available: list, show, install)"
+        )),
     }
 }
 
 fn plan_package(spec: &str) -> Result<(), String> {
     let (name, requirement) = spec.split_once('@').unwrap_or((spec, "*"));
-    if !valid_name(name) { return Err("invalid package name".into()); }
+    if !valid_name(name) {
+        return Err("invalid package name".into());
+    }
     let index = fetch_index()?;
     let release = choose_version(&index, name, requirement)?;
     let mut visiting = BTreeSet::new();
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
     preflight_release(&release, &index, &mut visiting, &mut checked, &mut plan)?;
-    if plan.is_empty() { println!("{name} {requirement}: already installed"); }
-    else {
+    if plan.is_empty() {
+        println!("{name} {requirement}: already installed");
+    } else {
         println!("Install plan (dependencies first):");
-        for (number, item) in plan.iter().enumerate() { println!("  {}. + {item}", number + 1); }
+        for (number, item) in plan.iter().enumerate() {
+            println!("  {}. + {item}", number + 1);
+        }
         println!("All declared system tools, runtimes and native libraries are available.");
     }
     Ok(())
@@ -875,27 +1289,49 @@ fn plan_package(spec: &str) -> Result<(), String> {
 fn key_command(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str).unwrap_or("list");
     let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path).ok()
+    let mut config: toml::Value = fs::read_to_string(&path)
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
+    if !config.is_table() {
+        return Err("COLA config must be a TOML table".into());
+    }
     if config.get("trusted_keys").is_none() {
-        config.as_table_mut().unwrap().insert("trusted_keys".into(), toml::Value::Table(Default::default()));
+        config.as_table_mut().unwrap().insert(
+            "trusted_keys".into(),
+            toml::Value::Table(Default::default()),
+        );
     }
     match action {
         "list" | "ls" => {
-            let keys = config.get("trusted_keys").and_then(toml::Value::as_table)
+            let keys = config
+                .get("trusted_keys")
+                .and_then(toml::Value::as_table)
                 .ok_or("[trusted_keys] must be a TOML table")?;
-            for id in keys.keys() { println!("{id}"); }
+            for id in keys.keys() {
+                println!("{id}");
+            }
             Ok(())
         }
         "add" => {
-            let id = args.get(1).ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
-            let encoded = args.get(2).ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
-            if !valid_name(id) { return Err("invalid key id".into()); }
-            let bytes = BASE64.decode(encoded).map_err(|e| format!("invalid base64 public key: {e}"))?;
-            if bytes.len() != 32 { return Err("Ed25519 public key must decode to exactly 32 bytes".into()); }
-            config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
+            let id = args
+                .get(1)
+                .ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
+            let encoded = args
+                .get(2)
+                .ok_or("usage: cola key add <KEY_ID> <BASE64_PUBLIC_KEY>")?;
+            if !valid_name(id) {
+                return Err("invalid key id".into());
+            }
+            let bytes = BASE64
+                .decode(encoded)
+                .map_err(|e| format!("invalid base64 public key: {e}"))?;
+            if bytes.len() != 32 {
+                return Err("Ed25519 public key must decode to exactly 32 bytes".into());
+            }
+            config
+                .get_mut("trusted_keys")
+                .and_then(toml::Value::as_table_mut)
                 .ok_or("[trusted_keys] must be a TOML table")?
                 .insert(id.clone(), toml::Value::String(encoded.clone()));
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
@@ -906,52 +1342,85 @@ fn key_command(args: &[String]) -> Result<(), String> {
         }
         "remove" | "rm" => {
             let id = args.get(1).ok_or("usage: cola key remove <KEY_ID>")?;
-            let removed = config.get_mut("trusted_keys").and_then(toml::Value::as_table_mut)
-                .ok_or("[trusted_keys] must be a TOML table")?.remove(id);
-            if removed.is_none() { return Err(format!("trusted key not found: {id}")); }
+            let removed = config
+                .get_mut("trusted_keys")
+                .and_then(toml::Value::as_table_mut)
+                .ok_or("[trusted_keys] must be a TOML table")?
+                .remove(id);
+            if removed.is_none() {
+                return Err(format!("trusted key not found: {id}"));
+            }
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             println!("Trusted key '{id}' removed.");
             Ok(())
         }
-        other => Err(format!("unknown key action '{other}' (available: list, add, remove)")),
+        other => Err(format!(
+            "unknown key action '{other}' (available: list, add, remove)"
+        )),
     }
 }
 
 fn repository_command(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str).unwrap_or("list");
     let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path).ok()
+    let mut config: toml::Value = fs::read_to_string(&path)
+        .ok()
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() { return Err("COLA config must be a TOML table".into()); }
+    if !config.is_table() {
+        return Err("COLA config must be a TOML table".into());
+    }
     if config.get("registries").is_none() {
         let mut initial = toml::map::Map::new();
-        let legacy = config.get("registry").and_then(toml::Value::as_str)
-            .unwrap_or("https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json");
+        let legacy = config
+            .get("registry")
+            .and_then(toml::Value::as_str)
+            .unwrap_or(
+                "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json",
+            );
         initial.insert("default".into(), toml::Value::String(legacy.to_string()));
-        config.as_table_mut().unwrap().insert("registries".into(), toml::Value::Table(initial));
+        config
+            .as_table_mut()
+            .unwrap()
+            .insert("registries".into(), toml::Value::Table(initial));
     }
     match action {
         "list" | "ls" => {
-            let registries = config.get("registries").and_then(toml::Value::as_table)
+            let registries = config
+                .get("registries")
+                .and_then(toml::Value::as_table)
                 .ok_or("[registries] must be a TOML table")?;
             if registries.is_empty() {
-                for (name,url) in registry_urls() { println!("{name}: {url}"); }
+                for (name, url) in registry_urls() {
+                    println!("{name}: {url}");
+                }
             } else {
-                for (name,value) in registries {
-                    if let Some(url) = value.as_str() { println!("{name}: {url}"); }
+                for (name, value) in registries {
+                    if let Some(url) = value.as_str() {
+                        println!("{name}: {url}");
+                    }
                 }
             }
             Ok(())
         }
         "add" => {
-            let name = args.get(1).ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
-            let url = args.get(2).ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
-            if !valid_name(name) { return Err("invalid repository name".into()); }
-            if !url.starts_with("https://") { return Err("repository index URL must use HTTPS".into()); }
-            config.get_mut("registries").and_then(toml::Value::as_table_mut)
+            let name = args
+                .get(1)
+                .ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
+            let url = args
+                .get(2)
+                .ok_or("usage: cola repo add <NAME> <HTTPS_INDEX_URL>")?;
+            if !valid_name(name) {
+                return Err("invalid repository name".into());
+            }
+            if !url.starts_with("https://") {
+                return Err("repository index URL must use HTTPS".into());
+            }
+            config
+                .get_mut("registries")
+                .and_then(toml::Value::as_table_mut)
                 .ok_or("[registries] must be a TOML table")?
                 .insert(name.clone(), toml::Value::String(url.clone()));
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
@@ -962,22 +1431,32 @@ fn repository_command(args: &[String]) -> Result<(), String> {
         }
         "remove" | "rm" => {
             let name = args.get(1).ok_or("usage: cola repo remove <NAME>")?;
-            let removed = config.get_mut("registries").and_then(toml::Value::as_table_mut)
-                .ok_or("[registries] must be a TOML table")?.remove(name);
-            if removed.is_none() { return Err(format!("repository not found: {name}")); }
+            let removed = config
+                .get_mut("registries")
+                .and_then(toml::Value::as_table_mut)
+                .ok_or("[registries] must be a TOML table")?
+                .remove(name);
+            if removed.is_none() {
+                return Err(format!("repository not found: {name}"));
+            }
             fs::create_dir_all(root()).map_err(|e| e.to_string())?;
             fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             println!("Removed repository '{name}'.");
             Ok(())
         }
-        other => Err(format!("unknown repo action '{other}' (available: list, add, remove)")),
+        other => Err(format!(
+            "unknown repo action '{other}' (available: list, add, remove)"
+        )),
     }
 }
 
 fn refresh_registry() -> Result<(), String> {
     let index = fetch_index()?;
-    println!("{}", i18n::tr("registry_refreshed", &index.packages.len().to_string()));
+    println!(
+        "{}",
+        i18n::tr("registry_refreshed", &index.packages.len().to_string())
+    );
     Ok(())
 }
 
@@ -987,8 +1466,11 @@ fn list_outdated() -> Result<(), String> {
     let names: BTreeSet<String> = rows.iter().map(|row| row.0.clone()).collect();
     let mut found = false;
     for name in names {
-        let current = rows.iter().filter(|row| row.0 == name)
-            .filter_map(|row| Version::parse(&row.1).ok()).max();
+        let current = rows
+            .iter()
+            .filter(|row| row.0 == name)
+            .filter_map(|row| Version::parse(&row.1).ok())
+            .max();
         let latest = match choose_version(&index, &name, "*") {
             Ok(release) => Version::parse(&release.version).map_err(|e| e.to_string())?,
             Err(_) => continue,
@@ -1000,7 +1482,9 @@ fn list_outdated() -> Result<(), String> {
             }
         }
     }
-    if !found { println!("All installed packages are up to date."); }
+    if !found {
+        println!("All installed packages are up to date.");
+    }
     Ok(())
 }
 
@@ -1019,11 +1503,14 @@ fn check_installed_packages() -> Result<(), String> {
         for (dependency, requirement) in &manifest.dependencies {
             let req = VersionReq::parse(requirement)
                 .map_err(|e| format!("invalid dependency requirement {dependency}: {e}"))?;
-            let satisfied = versions.get(dependency)
+            let satisfied = versions
+                .get(dependency)
                 .map(|available| available.iter().any(|version| req.matches(version)))
                 .unwrap_or(false);
             if !satisfied {
-                problems.push(format!("{name} {version}: missing {dependency} {requirement}"));
+                problems.push(format!(
+                    "{name} {version}: missing {dependency} {requirement}"
+                ));
             }
         }
     }
@@ -1052,18 +1539,25 @@ fn cache_command(args: &[String]) -> Result<(), String> {
                 }
             }
             entries.sort();
-            if entries.is_empty() { println!("Package cache is empty."); }
-            for path in entries { println!("{}", path.display()); }
+            if entries.is_empty() {
+                println!("Package cache is empty.");
+            }
+            for path in entries {
+                println!("{}", path.display());
+            }
             Ok(())
         }
         "clean" | "clear" => {
             if cache.exists() {
-                fs::remove_dir_all(&cache).map_err(|e| format!("cannot clear {}: {e}", cache.display()))?;
+                fs::remove_dir_all(&cache)
+                    .map_err(|e| format!("cannot clear {}: {e}", cache.display()))?;
             }
             println!("Package cache cleared.");
             Ok(())
         }
-        other => Err(format!("unknown cache action '{other}' (available: list, clean)")),
+        other => Err(format!(
+            "unknown cache action '{other}' (available: list, clean)"
+        )),
     }
 }
 
@@ -1077,34 +1571,47 @@ pub(crate) struct TuiPackage {
 
 pub(crate) fn tui_packages() -> Result<Vec<TuiPackage>, String> {
     let installed_rows = installed().map_err(|e| e.to_string())?;
-    let installed_set: BTreeSet<(String, String)> = installed_rows.iter()
-        .map(|row| (row.0.clone(), row.1.clone())).collect();
+    let installed_set: BTreeSet<(String, String)> = installed_rows
+        .iter()
+        .map(|row| (row.0.clone(), row.1.clone()))
+        .collect();
     let mut packages = BTreeMap::<(String, String), TuiPackage>::new();
 
     if let Ok(index) = fetch_index() {
         for release in index.packages {
             let key = (release.name.clone(), release.version.clone());
-            packages.insert(key.clone(), TuiPackage {
-                name: release.name,
-                version: release.version,
-                description: release.description,
-                installed: installed_set.contains(&key),
-            });
+            packages.insert(
+                key.clone(),
+                TuiPackage {
+                    name: release.name,
+                    version: release.version,
+                    description: release.description,
+                    installed: installed_set.contains(&key),
+                },
+            );
         }
     }
 
     for (name, version, _, description) in installed_rows {
         let key = (name.clone(), version.clone());
-        packages.entry(key.clone()).or_insert(TuiPackage {
-            name, version, description, installed: true,
-        }).installed = true;
+        packages
+            .entry(key.clone())
+            .or_insert(TuiPackage {
+                name,
+                version,
+                description,
+                installed: true,
+            })
+            .installed = true;
     }
 
     Ok(packages.into_values().collect())
 }
 
 pub(crate) fn tui_plan(name: &str, version: &str) -> Result<Vec<String>, String> {
-    if !valid_name(name) { return Err("invalid package name".into()); }
+    if !valid_name(name) {
+        return Err("invalid package name".into());
+    }
     let index = fetch_index()?;
     let release = choose_version(&index, name, version)?;
     let mut visiting = BTreeSet::new();
@@ -1115,7 +1622,9 @@ pub(crate) fn tui_plan(name: &str, version: &str) -> Result<Vec<String>, String>
 }
 
 pub(crate) fn tui_install(name: &str, version: &str) -> Result<(), String> {
-    if !valid_name(name) { return Err("invalid package name".into()); }
+    if !valid_name(name) {
+        return Err("invalid package name".into());
+    }
     let index = fetch_index()?;
     let release = choose_version(&index, name, version)?;
     install_registry_transaction(&release, &index)
@@ -1125,27 +1634,41 @@ fn check_reverse_dependencies(name: &str) -> Result<(), String> {
     let rows = installed().map_err(|e| e.to_string())?;
     let mut blockers = Vec::new();
     for (owner, version, _, _) in &rows {
-        if owner == name { continue; }
+        if owner == name {
+            continue;
+        }
         let manifest = read_manifest(&package_dir(owner, version))?;
         if let Some(requirement) = manifest.dependencies.get(name) {
             let req = VersionReq::parse(requirement).map_err(|e| e.to_string())?;
-            if rows.iter().filter(|(n,_,_,_)| n == name)
-                .any(|(_,v,_,_)| Version::parse(v).map(|v| req.matches(&v)).unwrap_or(false)) {
+            if rows
+                .iter()
+                .filter(|(n, _, _, _)| n == name)
+                .any(|(_, v, _, _)| Version::parse(v).map(|v| req.matches(&v)).unwrap_or(false))
+            {
                 blockers.push(format!("{owner}@{version} requires {name} {requirement}"));
             }
         }
     }
-    if blockers.is_empty() { Ok(()) } else {
-        Err(format!("cannot remove {name}; installed packages depend on it:\n  - {}", blockers.join("\n  - ")))
+    if blockers.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "cannot remove {name}; installed packages depend on it:\n  - {}",
+            blockers.join("\n  - ")
+        ))
     }
 }
 
 fn remove_transaction(name: &str) -> Result<(), String> {
-    if !valid_name(name) { return Err("invalid package name".into()); }
+    if !valid_name(name) {
+        return Err("invalid package name".into());
+    }
     let _lock = TransactionLock::acquire()?;
     check_reverse_dependencies(name)?;
     let dir = packages_dir().join(name);
-    if !dir.exists() { return Err(format!("package not installed: {name}")); }
+    if !dir.exists() {
+        return Err(format!("package not installed: {name}"));
+    }
     fs::remove_dir_all(&dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
     let _ = append_history("remove", &[name.to_string()]);
     Ok(())
@@ -1157,32 +1680,53 @@ pub(crate) fn tui_remove(name: &str) -> Result<(), String> {
 
 fn doctor() -> Result<(), String> {
     let home = root();
-    fs::create_dir_all(&home).map_err(|e| format!("cannot create COLA home {}: {e}", home.display()))?;
+    fs::create_dir_all(&home)
+        .map_err(|e| format!("cannot create COLA home {}: {e}", home.display()))?;
     let probe = home.join(".rdza-write-test");
     fs::write(&probe, b"rdza").map_err(|e| format!("COLA home is not writable: {e}"))?;
     fs::remove_file(&probe).map_err(|e| e.to_string())?;
     println!("[ok] COLA home: {}", home.display());
-    if home.join("install.lock").exists() { println!("[warn] install.lock exists; a previous interrupted transaction may need manual review"); }
+    if home.join("install.lock").exists() {
+        println!(
+            "[warn] install.lock exists; a previous interrupted transaction may need manual review"
+        );
+    }
     match fetch_index() {
-        Ok(index) => println!("[ok] registry reachable ({} releases)", index.packages.len()),
+        Ok(index) => println!(
+            "[ok] registry reachable ({} releases)",
+            index.packages.len()
+        ),
         Err(error) => println!("[warn] registry unavailable: {error}"),
     }
     if executable_on_path("pkg-config") || executable_on_path("pkgconf") {
         println!("[ok] pkg-config available");
-    } else { println!("[warn] pkg-config/pkgconf not found; native library checks unavailable"); }
+    } else {
+        println!("[warn] pkg-config/pkgconf not found; native library checks unavailable");
+    }
     let rows = installed().map_err(|e| e.to_string())?;
     let mut problems = Vec::new();
     for (name, version, _, _) in &rows {
         match read_manifest(&package_dir(name, version)) {
-            Ok(manifest) => if let Err(error) = check_system_requirements(&manifest) { problems.push(error); },
+            Ok(manifest) => {
+                if let Err(error) = check_system_requirements(&manifest) {
+                    problems.push(error);
+                }
+            }
             Err(error) => problems.push(format!("{name}@{version}: {error}")),
         }
     }
-    if let Err(error) = check_installed_packages() { problems.push(error); }
+    if let Err(error) = check_installed_packages() {
+        problems.push(error);
+    }
     if problems.is_empty() {
         println!("[ok] {} installed package(s); dependencies and declared system requirements look healthy", rows.len());
         Ok(())
-    } else { Err(format!("doctor found problems:\n- {}", problems.join("\n- "))) }
+    } else {
+        Err(format!(
+            "doctor found problems:\n- {}",
+            problems.join("\n- ")
+        ))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1203,21 +1747,31 @@ fn sync_lockfile() -> Result<(), String> {
     let project = env::current_dir().map_err(|e| e.to_string())?;
     let manifest = read_manifest(&project)?;
     let path = project.join("rdza.lock");
-    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}; run cola lock first", path.display()))?;
-    let lock: RdzaLockfile = toml::from_str(&text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}; run cola lock first", path.display()))?;
+    let lock: RdzaLockfile =
+        toml::from_str(&text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
     if lock.manifest != manifest.package.name {
-        return Err(format!("rdza.lock belongs to manifest '{}', not '{}'", lock.manifest, manifest.package.name));
+        return Err(format!(
+            "rdza.lock belongs to manifest '{}', not '{}'",
+            lock.manifest, manifest.package.name
+        ));
     }
     let index = fetch_index()?;
     let mut releases = Vec::new();
     for locked in &lock.package {
         let release = choose_version(&index, &locked.name, &format!("={}", locked.version))?;
         if !locked.sha256.is_empty() && locked.sha256 != release.sha256 {
-            return Err(format!("locked SHA-256 mismatch for {}@{}", locked.name, locked.version));
+            return Err(format!(
+                "locked SHA-256 mismatch for {}@{}",
+                locked.name, locked.version
+            ));
         }
         releases.push(release);
     }
-    let locked_index = RegistryIndex { packages: releases.clone() };
+    let locked_index = RegistryIndex {
+        packages: releases.clone(),
+    };
     for (name, requirement) in &manifest.dependencies {
         choose_version(&locked_index, name, requirement)
             .map_err(|_| format!("rdza.lock is stale: it does not contain a compatible locked release for {name} {requirement}; run cola lock"))?;
@@ -1226,11 +1780,22 @@ fn sync_lockfile() -> Result<(), String> {
     let mut checked = BTreeSet::new();
     let mut plan = Vec::new();
     for release in &releases {
-        preflight_release(release, &locked_index, &mut visiting, &mut checked, &mut plan)?;
+        preflight_release(
+            release,
+            &locked_index,
+            &mut visiting,
+            &mut checked,
+            &mut plan,
+        )?;
     }
-    if releases.is_empty() { println!("Lockfile contains no dependencies."); return Ok(()); }
+    if releases.is_empty() {
+        println!("Lockfile contains no dependencies.");
+        return Ok(());
+    }
     println!("Locked install plan:");
-    for item in &plan { println!("  + {item}"); }
+    for item in &plan {
+        println!("  + {item}");
+    }
     install_transaction(|| {
         for release in &releases {
             install_registry_release(release, &mut BTreeSet::new(), &locked_index)?;
@@ -1253,13 +1818,25 @@ fn write_lockfile() -> Result<(), String> {
         resolve_release_graph(&release, &index, &mut visiting, &mut checked, &mut resolved)?;
     }
     let mut output = String::from("# RDZA dependency lockfile; generated by rdza lock.\n");
-    output.push_str(&format!("manifest = {}\n", toml::Value::String(manifest.package.name.clone())));
-    output.push_str(&format!("registry = {}\n", toml::Value::String(registry_url())));
+    output.push_str(&format!(
+        "manifest = {}\n",
+        toml::Value::String(manifest.package.name.clone())
+    ));
+    output.push_str(&format!(
+        "registry = {}\n",
+        toml::Value::String(registry_url())
+    ));
     for release in resolved {
         output.push_str("\n[[package]]\n");
         output.push_str(&format!("name = {}\n", toml::Value::String(release.name)));
-        output.push_str(&format!("version = {}\n", toml::Value::String(release.version)));
-        output.push_str(&format!("sha256 = {}\n", toml::Value::String(release.sha256)));
+        output.push_str(&format!(
+            "version = {}\n",
+            toml::Value::String(release.version)
+        ));
+        output.push_str(&format!(
+            "sha256 = {}\n",
+            toml::Value::String(release.sha256)
+        ));
     }
     let path = project.join("rdza.lock");
     fs::write(&path, output).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -1275,7 +1852,11 @@ fn usage() {
     }
 }
 fn main() {
-    let mut args = env::args().skip(1); let Some(cmd) = args.next() else { usage(); return; };
+    let mut args = env::args().skip(1);
+    let Some(cmd) = args.next() else {
+        usage();
+        return;
+    };
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
         "--help" | "-h" | "help" => usage(),
@@ -1285,31 +1866,66 @@ fn main() {
         "transport-tor" => transport_tor_command(&rest).unwrap_or_else(|e| fail(e)),
         "tui" | "ui" => tui::run().unwrap_or_else(|e| fail(e)),
         "init" => {
-            let dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let dir = rest
+                .first()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
-            let manifest = dir.join("rdza.toml"); if manifest.exists() { fail("rdza.toml already exists"); }
-            let candidate = dir.file_name().unwrap_or_default().to_string_lossy().replace(' ', "-");
-            let name = if valid_name(&candidate) { candidate.as_str() } else { "my-package" };
+            let manifest = dir.join("rdza.toml");
+            if manifest.exists() {
+                fail("rdza.toml already exists");
+            }
+            let candidate = dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .replace(' ', "-");
+            let name = if valid_name(&candidate) {
+                candidate.as_str()
+            } else {
+                "my-package"
+            };
             let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A COLA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
-            fs::write(&manifest, body).unwrap_or_else(|e| fail(e)); println!("{}", i18n::tr("created_manifest", &manifest.display().to_string()));
+            fs::write(&manifest, body).unwrap_or_else(|e| fail(e));
+            println!(
+                "{}",
+                i18n::tr("created_manifest", &manifest.display().to_string())
+            );
         }
         "install" => {
-            let source = rest.first().unwrap_or_else(|| fail("usage: cola install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
+            let source = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: cola install <PATH|GIT_URL|PACKAGE[@VERSION]>"));
             let mut visiting = BTreeSet::new();
             let result = (|| -> Result<(), String> {
                 if Path::new(source).is_dir() {
                     let idx = fetch_index().ok();
                     let mut checked = BTreeSet::new();
                     let mut plan = Vec::new();
-                    preflight_local(Path::new(source), idx.as_ref(), &mut BTreeSet::new(), &mut checked, &mut plan)?;
-                    println!("Install plan (dependencies first):\\n  {}", plan.join("\\n  "));
-                    install_transaction(|| install_local(Path::new(source), &mut visiting, idx.as_ref()))
-                } else if source.starts_with("https://") || source.starts_with("ssh://") || source.starts_with("git@") {
+                    preflight_local(
+                        Path::new(source),
+                        idx.as_ref(),
+                        &mut BTreeSet::new(),
+                        &mut checked,
+                        &mut plan,
+                    )?;
+                    println!(
+                        "Install plan (dependencies first):\\n  {}",
+                        plan.join("\\n  ")
+                    );
+                    install_transaction(|| {
+                        install_local(Path::new(source), &mut visiting, idx.as_ref())
+                    })
+                } else if source.starts_with("https://")
+                    || source.starts_with("ssh://")
+                    || source.starts_with("git@")
+                {
                     install_git(source, &mut visiting)
                 } else {
                     let (name, req) = source.split_once('@').unwrap_or((source, "*"));
-                    if !valid_name(name) { Err("invalid package name".into()) }
-                    else {
+                    if !valid_name(name) {
+                        Err("invalid package name".into())
+                    } else {
                         let idx = fetch_index()?;
                         let release = choose_version(&idx, name, req)?;
                         install_registry_transaction(&release, &idx)
@@ -1319,38 +1935,72 @@ fn main() {
             result.unwrap_or_else(|e| fail(e));
         }
         "remove" | "uninstall" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: cola remove <NAME>"));
-            if !valid_name(name) { fail("invalid package name"); }
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: cola remove <NAME>"));
+            if !valid_name(name) {
+                fail("invalid package name");
+            }
             remove_transaction(name).unwrap_or_else(|e| fail(e));
             println!("{}", i18n::tr("removed", name));
         }
         "list" | "ls" => match installed() {
             Ok(rows) if rows.is_empty() => println!("No packages installed."),
-            Ok(rows) => for (n,v,k,d) in rows { println!("{n} {v} [{k}]  {d}"); },
+            Ok(rows) => {
+                for (n, v, k, d) in rows {
+                    println!("{n} {v} [{k}]  {d}");
+                }
+            }
             Err(e) => fail(e),
         },
         "search" => {
-            let query = rest.join(" ").to_lowercase(); if query.is_empty() { fail("usage: cola search <TEXT>"); }
+            let query = rest.join(" ").to_lowercase();
+            if query.is_empty() {
+                fail("usage: cola search <TEXT>");
+            }
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
-            let mut found: Vec<_> = idx.packages.iter().filter(|p| format!("{} {} {}",p.name,p.version,p.description).to_lowercase().contains(&query)).collect();
-            found.sort_by(|a,b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
-            for p in found { println!("{} {}  {}",p.name,p.version,p.url); }
+            let mut found: Vec<_> = idx
+                .packages
+                .iter()
+                .filter(|p| {
+                    format!("{} {} {}", p.name, p.version, p.description)
+                        .to_lowercase()
+                        .contains(&query)
+                })
+                .collect();
+            found.sort_by(|a, b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
+            for p in found {
+                println!("{} {}  {}", p.name, p.version, p.url);
+            }
         }
         "info" | "show" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: cola info <NAME>"));
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: cola info <NAME>"));
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
-            for p in idx.packages.iter().filter(|p| &p.name == name) { println!("{} {}\n{}\nURL: {}\nSHA-256: {}",p.name,p.version,p.description,p.url,p.sha256); }
+            for p in idx.packages.iter().filter(|p| &p.name == name) {
+                println!(
+                    "{} {}\n{}\nURL: {}\nSHA-256: {}",
+                    p.name, p.version, p.description, p.url, p.sha256
+                );
+            }
         }
         "registry" => println!("{}", i18n::tr("registry", &registry_url())),
         "repo" => repository_command(&rest).unwrap_or_else(|e| fail(e)),
         "key" => key_command(&rest).unwrap_or_else(|e| fail(e)),
         "download" => {
-            let spec = rest.first().unwrap_or_else(|| fail("usage: cola download <PACKAGE[@VERSION]>"));
+            let spec = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: cola download <PACKAGE[@VERSION]>"));
             let path = download_package(spec).unwrap_or_else(|e| fail(e));
             println!("Downloaded to {}", path.display());
         }
         "refresh" => refresh_registry().unwrap_or_else(|e| fail(e)),
-        "plan" => plan_package(rest.first().unwrap_or_else(|| fail("usage: cola plan <PACKAGE[@VERSION]>"))).unwrap_or_else(|e| fail(e)),
+        "plan" => plan_package(
+            rest.first()
+                .unwrap_or_else(|| fail("usage: cola plan <PACKAGE[@VERSION]>")),
+        )
+        .unwrap_or_else(|e| fail(e)),
         "outdated" => list_outdated().unwrap_or_else(|e| fail(e)),
         "check" => check_installed_packages().unwrap_or_else(|e| fail(e)),
         "doctor" => doctor().unwrap_or_else(|e| fail(e)),
@@ -1362,29 +2012,47 @@ fn main() {
         "profile" => profile_command(&rest).unwrap_or_else(|e| fail(e)),
         "freeze" => {
             let rows = installed().unwrap_or_else(|e| fail(e));
-            for (name, version, _, _) in rows { println!("{name}=={version}"); }
+            for (name, version, _, _) in rows {
+                println!("{name}=={version}");
+            }
         }
         "cache" => cache_command(&rest).unwrap_or_else(|e| fail(e)),
         "run" => {
-            let name = rest.first().unwrap_or_else(|| fail("usage: cola run <APP> [ARGS...]"));
+            let name = rest
+                .first()
+                .unwrap_or_else(|| fail("usage: cola run <APP> [ARGS...]"));
             run_app(name, &rest[1..]).unwrap_or_else(|e| fail(e));
         }
         "update" | "upgrade" => {
             let idx = fetch_index().unwrap_or_else(|e| fail(e));
             let rows = installed().unwrap_or_else(|e| fail(e));
-            let wanted: BTreeSet<String> = if let Some(name) = rest.first() { [name.clone()].into_iter().collect() } else { rows.iter().map(|r| r.0.clone()).collect() };
+            let wanted: BTreeSet<String> = if let Some(name) = rest.first() {
+                [name.clone()].into_iter().collect()
+            } else {
+                rows.iter().map(|r| r.0.clone()).collect()
+            };
             for name in wanted {
-                let current = rows.iter().filter(|r| r.0 == name).filter_map(|r| Version::parse(&r.1).ok()).max();
+                let current = rows
+                    .iter()
+                    .filter(|r| r.0 == name)
+                    .filter_map(|r| Version::parse(&r.1).ok())
+                    .max();
                 let release = choose_version(&idx, &name, "*").unwrap_or_else(|e| fail(e));
                 let latest = Version::parse(&release.version).unwrap_or_else(|e| fail(e));
-                if current.as_ref().map(|v| v >= &latest).unwrap_or(false) { println!("{name} is up to date"); continue; }
+                if current.as_ref().map(|v| v >= &latest).unwrap_or(false) {
+                    println!("{name} is up to date");
+                    continue;
+                }
                 install_registry_transaction(&release, &idx).unwrap_or_else(|e| fail(e));
             }
         }
-        other => { eprintln!("unknown command: {other}"); usage(); process::exit(2); }
+        other => {
+            eprintln!("unknown command: {other}");
+            usage();
+            process::exit(2);
+        }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1395,7 +2063,12 @@ mod tests {
         let outside_dir = tempfile::tempdir().unwrap();
         let outside = outside_dir.path().join("outside");
         fs::write(&outside, b"outside").unwrap();
-        assert!(safe_package_path(dir.path(), Path::new("../rdza-outside-entrypoint-test"), "entrypoint").is_err());
+        assert!(safe_package_path(
+            dir.path(),
+            Path::new("../rdza-outside-entrypoint-test"),
+            "entrypoint"
+        )
+        .is_err());
         fs::remove_file(outside).unwrap();
     }
 
@@ -1451,31 +2124,66 @@ mod tests {
     #[test]
     fn manifest_requires_semver_and_name() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='unit-test'\nversion='1.0.0'\nkind='library'\nlanguage='rust'\n").unwrap();
+        fs::write(
+            dir.path().join("rdza.toml"),
+            "[package]\nname='unit-test'\nversion='1.0.0'\nkind='library'\nlanguage='rust'\n",
+        )
+        .unwrap();
         let m = read_manifest(dir.path()).unwrap();
         assert_eq!(m.package.name, "unit-test");
     }
     #[test]
     fn registry_selects_highest_compatible_version() {
-        let index = RegistryIndex { packages: vec![
-            RegistryPackage { name: "demo".into(), version: "1.2.0".into(), url: "https://example.test/1.2".into(), sha256: "a".repeat(64), description: String::new() },
-            RegistryPackage { name: "demo".into(), version: "1.9.0".into(), url: "https://example.test/1.9".into(), sha256: "b".repeat(64), description: String::new() },
-            RegistryPackage { name: "demo".into(), version: "2.0.0".into(), url: "https://example.test/2.0".into(), sha256: "c".repeat(64), description: String::new() },
-        ]};
-        assert_eq!(choose_version(&index, "demo", "^1.2").unwrap().version, "1.9.0");
+        let index = RegistryIndex {
+            packages: vec![
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "1.2.0".into(),
+                    url: "https://example.test/1.2".into(),
+                    sha256: "a".repeat(64),
+                    description: String::new(),
+                },
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "1.9.0".into(),
+                    url: "https://example.test/1.9".into(),
+                    sha256: "b".repeat(64),
+                    description: String::new(),
+                },
+                RegistryPackage {
+                    name: "demo".into(),
+                    version: "2.0.0".into(),
+                    url: "https://example.test/2.0".into(),
+                    sha256: "c".repeat(64),
+                    description: String::new(),
+                },
+            ],
+        };
+        assert_eq!(
+            choose_version(&index, "demo", "^1.2").unwrap().version,
+            "1.9.0"
+        );
         assert!(choose_version(&index, "demo", "^3").is_err());
     }
     #[test]
     fn manifest_rejects_invalid_dependency_constraints() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\ncore='not-semver'\n").unwrap();
-        assert!(read_manifest(dir.path()).unwrap_err().contains("invalid version requirement"));
+        fs::write(
+            dir.path().join("rdza.toml"),
+            "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\ncore='not-semver'\n",
+        )
+        .unwrap();
+        assert!(read_manifest(dir.path())
+            .unwrap_err()
+            .contains("invalid version requirement"));
     }
     #[test]
     fn manifest_requires_runtime_and_entrypoint_for_script_apps() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("rdza.toml"), "[package]\nname='script-app'\nversion='1.0.0'\nkind='application'\nlanguage='python'\n[application]\nruntime='python3'\n").unwrap();
-        assert!(read_manifest(dir.path()).unwrap_err().contains("application.entrypoint"));
+        assert!(read_manifest(dir.path())
+            .unwrap_err()
+            .contains("application.entrypoint"));
     }
     #[test]
     fn archive_validation_rejects_parent_directory_traversal() {
@@ -1492,7 +2200,9 @@ mod tests {
         builder.append(&header, &b"evil"[..]).unwrap();
         let encoder = builder.into_inner().unwrap();
         let bytes = encoder.finish().unwrap();
-        assert!(validate_archive(&bytes).unwrap_err().contains("escapes package directory"));
+        assert!(validate_archive(&bytes)
+            .unwrap_err()
+            .contains("escapes package directory"));
     }
     #[test]
     fn manifest_parses_declared_host_requirements() {
@@ -1508,11 +2218,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("rdza.toml"), "[package]\nname='req-test'\nversion='1.0.0'\n[requirements]\ntools=['rdza-definitely-missing-tool-9f4d']\n").unwrap();
         let manifest = read_manifest(dir.path()).unwrap();
-        assert!(check_system_requirements(&manifest).unwrap_err().contains("rdza-definitely-missing-tool-9f4d"));
+        assert!(check_system_requirements(&manifest)
+            .unwrap_err()
+            .contains("rdza-definitely-missing-tool-9f4d"));
     }
     #[test]
     fn ed25519_verifier_accepts_rfc8032_test_vector() {
-        let public = BASE64.decode("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=").unwrap();
+        let public = BASE64
+            .decode("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")
+            .unwrap();
         let public: [u8; 32] = public.try_into().unwrap();
         let key = VerifyingKey::from_bytes(&public).unwrap();
         let signature = BASE64.decode("5VZDAMNgrHKQhuLMgG6CioSHfx645dl02HPgZSJJAVVfuIIVkKM7rMYeOXAc+bRr0lv18FlbviRlUUFDjnoQCw==").unwrap();
@@ -1521,7 +2235,10 @@ mod tests {
     }
     #[test]
     fn sha256_is_stable() {
-        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
 // CI parser repair: keep this source file on the OdRdza integration branch.
