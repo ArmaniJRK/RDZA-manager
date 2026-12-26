@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add an experimental typed Python-to-Rust adapter supporting a restricted `if/else` with a boolean condition and matching branch return types; fix test fixtures to use actual newline characters. Unsupported syntax remains explicitly rejected, and Python `int` to Rust `i64` limitations are documented.
 - Add a registry for 30 directional translation routes across C, Node.js, Python, Rust, Kotlin and Ruby, with `cola translate routes` and `cola translate plan` commands.
 - Document the translation architecture and third-party library interoperability policy. Routes remain planned until parsers, semantic mappings, emitters/bindings and conformance tests are implemented.
 - Accept Ruby and Node.js language identifiers in package manifests.
