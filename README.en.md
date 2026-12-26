@@ -11,6 +11,16 @@ cargo test
 cargo build --release
 ```
 
+## Language translation
+
+```sh
+cola translate routes
+cola translate plan python rust
+cola translate python2rust input.py [output.rs]
+```
+
+The registry contains 30 directional routes across C, Node.js, Python, Rust, Kotlin and Ruby. Only the experimental Python-to-Rust adapter is executable at this stage, and only for the restricted subset documented in `docs/first-adapter.md`; all other routes are explicitly reported as unimplemented.
+
 ## Interactive terminal interface
 
 Run `cola tui` (alias `cola ui`) to open the aptitude-style terminal package manager. It browses registry and locally installed packages, filters results, refreshes the index, installs packages and removes them after confirmation.
