@@ -11,6 +11,16 @@ cargo test
 cargo build --release
 ```
 
+## Translacja języków
+
+```sh
+cola translate routes
+cola translate plan python rust
+cola translate python2rust input.py [output.rs]
+```
+
+Rejestr obejmuje 30 kierunkowych tras między C, Node.js, Pythonem, Rustem, Kotlinem i Ruby. Obecnie wykonywalny jest wyłącznie eksperymentalny adapter Python → Rust, z ograniczonym podzbiorem opisanym w `docs/first-adapter.md`; pozostałe trasy są jawnie oznaczone jako niezaimplementowane.
+
 ## Interfejs interaktywny
 
 Uruchom `cola tui` (alias `cola ui`), aby otworzyć terminalowy menedżer pakietów w stylu aptitude. Obsługuje przeglądanie rejestru i pakietów lokalnych, filtrowanie, odświeżanie, instalowanie oraz usuwanie z potwierdzeniem.
