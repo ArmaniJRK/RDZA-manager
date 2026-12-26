@@ -1,5 +1,17 @@
 # COLA / RDZA / OdRdza — language ports
 
+## Rust-first rule
+
+Rust is the primary language for the COLA, RDZA and OdRdza implementation. Translation routes are provided to reuse, migrate and interoperate with code from C, Node.js, Python, Kotlin and Ruby; they do not establish six equal implementation languages.
+
+Rust is the default target for migration adapters when technically and semantically viable. Kotlin is an important Android interoperability and competition target: the objective is to make Rust a first-class choice for Android application logic, not to move the COLA/RDZA core to Kotlin. Existing libraries should be reused through bindings/FFI, ABI, WASM or RPC before source translation.
+
+## Android build direction
+
+RDZA/OdRdza should orchestrate a Rust-first APK build: resolve and lock Rust dependencies, compile for selected Android Rust targets with the Android NDK, integrate through JNI or NativeActivity, assemble resources and manifest, then align, sign and verify the APK with Android SDK build-tools. Kotlin/Java is permitted as a thin platform bridge when required by Android APIs. Signing secrets must stay outside source control.
+
+This is the target architecture, not a claim that every APK build stage is already implemented. Production status requires reproducible builds, ABI and packaging tests, signature verification, device/emulator coverage and CI.
+
 This directory defines the language interoperability and translation subsystem.
 
 ## Language set
