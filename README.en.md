@@ -2,7 +2,7 @@
 
 [Polski](README.md)
 
-COLA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and Rust, Python, Node.js, Kotlin, C and native applications.
+COLA is a Rust package manager inspired by apt, Pop!_Shop and pip. It handles local packages, Git sources, a remote package index, semver dependencies, and Rust, Python, Node.js, Kotlin, C, Ruby and native applications.
 
 ## Build and test
 
@@ -82,7 +82,7 @@ name = "my-app"
 version = "1.0.0"
 description = "Example app"
 kind = "application" # library | application | plugin | runtime
-language = "rust"     # rust | python | node | kotlin | c | native
+language = "rust"     # rust | python | node | nodejs | kotlin | c | ruby | native
 
 [application]
 bin = "my-app"
@@ -178,3 +178,8 @@ See docs/odrdza.md for the descriptor format.
 ## File encryption
 
 COLA includes age-format file encryption: `cola crypto encrypt FILE` and `cola crypto decrypt FILE.age`. Passphrases are prompted without echo, output files are never overwritten, and Unix output permissions are restricted to `0600`. File encryption is separate from Ed25519 package-index signature verification. See `docs/cola-crypto.md`.
+
+
+## Cross-language translation and library interoperability
+
+COLA registers 30 directional routes among C, Node.js, Python, Rust, Kotlin and Ruby. Each route has its own `<source>2<target>` module name. Inspect the registry with `cola translate routes`. See `docs/language-interop.md` and `translations/README.md` for the architecture and library integration policy. The route inventory does not mean all translators are implemented: a route becomes production-supported only after its parser/frontend, semantic mapping, target emitter/binding, dependency and license handling, conformance tests and CI coverage are in place. Prefer FFI/ABI, official bindings or WebAssembly to rewriting third-party libraries.
