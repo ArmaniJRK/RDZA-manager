@@ -1,23 +1,29 @@
 [package]
-name = "rdza"
+name = "cola"
 version = "0.3.0"
 edition = "2021"
-description = "RDZA cross-platform package and application manager"
+rust-version = "1.85"
+description = "COLA cross-platform package and application manager"
 license = "MIT"
 
 [[bin]]
-name = "rdza"
+name = "cola"
 path = "src/main.rs"
 
 [dependencies]
 flate2 = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "socks", "json"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tar = "0.4"
 toml = "0.8"
+crossterm = "0.28"
+base64 = "0.22"
+ed25519-dalek = "3"
+age = "0.13.0"
+rpassword = "7.3.1"
 
 [dev-dependencies]
 tempfile = "3"

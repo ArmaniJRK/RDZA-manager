@@ -1,0 +1,37 @@
+# RDZA — GitLab CI
+# Jeden job, raz na push na main / merge request. Bez auto-formatowania
+# i bez pushowania z CI, wiec pipeline nie moze odpalic sam siebie.
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
+
+default:
+  image: rust:1-slim
+  interruptible: true
+
+variables:
+  CARGO_TERM_COLOR: "always"
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+
+cache:
+  key:
+    files:
+      - Cargo.toml
+  paths:
+    - .cargo/registry
+    - .cargo/git
+    - target
+
+testy-rdza:
+  stage: test
+  timeout: 30m
+  before_script:
+    - rustup component add rustfmt clippy
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --all-targets -- -D clippy::correctness
+    - cargo test --all-targets
+    - cargo build --release
