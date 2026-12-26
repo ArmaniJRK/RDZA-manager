@@ -11,6 +11,12 @@ cargo test
 cargo build --release
 ```
 
+## Architektura Rust-first i Android
+
+Rust jest podstawowym językiem implementacji COLA, RDZA i OdRdza. Pozostałe języki są obsługiwane przez warstwę integracji i migracji; nie są równorzędnymi językami implementacji rdzenia. Kotlin jest ważnym celem interoperacyjności i konkurencji na Androidzie: docelowo logika aplikacji ma być możliwa do napisania w Rust.
+
+Docelowy proces APK w RDZA/OdRdza: kompilacja Rust dla wybranych Android ABI z użyciem Android NDK, integracja JNI/NativeActivity, dołączenie manifestu i zasobów, pakowanie, wyrównanie, podpisanie i weryfikacja APK narzędziami Android SDK. Kotlin/Java może pełnić rolę cienkiego mostu do API platformy. To kierunek architektury — pełne wsparcie wymaga jeszcze kompletnego backendu, testów ABI, pakowania, podpisu i CI.
+
 ## Translacja języków
 
 ```sh
