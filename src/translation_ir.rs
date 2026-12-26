@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn translates_typed_python_arithmetic_function() {
-        let input = "def add(a: int, b: int) -> int:\\n    return a + b * 2\\n";
+        let input = "def add(a: int, b: int) -> int:\n    return a + b * 2\n";
         let output = python_to_rust(input).unwrap();
         assert!(output.contains("pub fn add(a: i64, b: i64) -> i64"));
         assert!(output.contains("(a + (b * 2))"));
@@ -223,29 +223,29 @@ mod tests {
 
     #[test]
     fn translates_boolean_identity_function() {
-        let output = python_to_rust("def ready(value: bool) -> bool:\\n    return value\\n").unwrap();
+        let output = python_to_rust("def ready(value: bool) -> bool:\n    return value\n").unwrap();
         assert!(output.contains("pub fn ready(value: bool) -> bool"));
     }
 
     #[test]
     fn rejects_untyped_parameters_and_unsupported_statements() {
-        assert!(python_to_rust("def add(a, b):\\n    return a + b\\n").unwrap_err().contains("return annotation"));
-        assert!(python_to_rust("def add(a: int) -> int:\\n    x = a + 1\\n").unwrap_err().contains("single 'return"));
+        assert!(python_to_rust("def add(a, b):\n    return a + b\n").unwrap_err().contains("return annotation"));
+        assert!(python_to_rust("def add(a: int) -> int:\n    x = a + 1\n").unwrap_err().contains("single 'return"));
     }
 
     #[test]
     fn rejects_semantic_type_mismatch_and_unknown_names() {
-        assert!(python_to_rust("def bad(a: bool) -> int:\\n    return a\\n").unwrap_err().contains("return type mismatch"));
-        assert!(python_to_rust("def bad(a: int) -> int:\\n    return missing + a\\n").unwrap_err().contains("unknown variable"));
+        assert!(python_to_rust("def bad(a: bool) -> int:\n    return a\n").unwrap_err().contains("return type mismatch"));
+        assert!(python_to_rust("def bad(a: int) -> int:\n    return missing + a\n").unwrap_err().contains("unknown variable"));
     }
 
     #[test]
     fn rejects_trailing_expression_tokens() {
-        assert!(python_to_rust("def bad(a: int) -> int:\\n    return a 3\\n").is_err());
+        assert!(python_to_rust("def bad(a: int) -> int:\n    return a 3\n").is_err());
     }
 
     #[test]
     fn rejects_names_that_would_be_rust_keywords() {
-        assert!(python_to_rust("def match(value: int) -> int:\\n    return value\\n").unwrap_err().contains("invalid Python function name"));
+        assert!(python_to_rust("def match(value: int) -> int:\n    return value\n").unwrap_err().contains("invalid Python function name"));
     }
 }
