@@ -9,6 +9,13 @@ use std::{
 
 const DESCRIPTOR: &str = "OdRdza.rdza";
 
+pub(crate) fn descriptor_path(root: &Path) -> Option<PathBuf> {
+    ["OdRdza.rdza", "OdRdza.rdz", "OdRdza.rsni"]
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct Dependencies {
     #[serde(default)]
@@ -57,10 +64,12 @@ struct Step {
 }
 
 fn read_descriptor(root: &Path) -> Result<Descriptor, String> {
-    let path = root.join(DESCRIPTOR);
+    let path = descriptor_path(root).ok_or_else(|| {
+        format!("missing OdRdza descriptor ({DESCRIPTOR}, OdRdza.rdz or OdRdza.rsni)")
+    })?;
     let source =
         fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    toml::from_str(&source).map_err(|e| format!("invalid {}: {e}", DESCRIPTOR))
+    toml::from_str(&source).map_err(|e| format!("invalid {}: {e}", path.display()))
 }
 
 fn command_available(program: &str, cwd: &Path) -> bool {

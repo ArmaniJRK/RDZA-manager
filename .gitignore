@@ -1,2 +1,5 @@
 /target
 /.cargo
+
+# ZLOM build artifacts
+/zlom/**/target/

@@ -1,0 +1,181 @@
+# Canonical directed translation-port inventory. Planned routes are not yet production implementations.
+
+[[port]]
+from = "c"
+to = "nodejs"
+module = "c2nodejs"
+status = "planned"
+
+[[port]]
+from = "c"
+to = "python"
+module = "c2python"
+status = "planned"
+
+[[port]]
+from = "c"
+to = "rust"
+module = "c2rust"
+status = "planned"
+
+[[port]]
+from = "c"
+to = "kotlin"
+module = "c2kotlin"
+status = "planned"
+
+[[port]]
+from = "c"
+to = "ruby"
+module = "c2ruby"
+status = "planned"
+
+[[port]]
+from = "nodejs"
+to = "c"
+module = "nodejs2c"
+status = "planned"
+
+[[port]]
+from = "nodejs"
+to = "python"
+module = "nodejs2python"
+status = "planned"
+
+[[port]]
+from = "nodejs"
+to = "rust"
+module = "nodejs2rust"
+status = "planned"
+
+[[port]]
+from = "nodejs"
+to = "kotlin"
+module = "nodejs2kotlin"
+status = "planned"
+
+[[port]]
+from = "nodejs"
+to = "ruby"
+module = "nodejs2ruby"
+status = "planned"
+
+[[port]]
+from = "python"
+to = "c"
+module = "python2c"
+status = "planned"
+
+[[port]]
+from = "python"
+to = "nodejs"
+module = "python2nodejs"
+status = "planned"
+
+[[port]]
+from = "python"
+to = "rust"
+module = "python2rust"
+status = "planned"
+
+[[port]]
+from = "python"
+to = "kotlin"
+module = "python2kotlin"
+status = "planned"
+
+[[port]]
+from = "python"
+to = "ruby"
+module = "python2ruby"
+status = "planned"
+
+[[port]]
+from = "rust"
+to = "c"
+module = "rust2c"
+status = "planned"
+
+[[port]]
+from = "rust"
+to = "nodejs"
+module = "rust2nodejs"
+status = "planned"
+
+[[port]]
+from = "rust"
+to = "python"
+module = "rust2python"
+status = "planned"
+
+[[port]]
+from = "rust"
+to = "kotlin"
+module = "rust2kotlin"
+status = "planned"
+
+[[port]]
+from = "rust"
+to = "ruby"
+module = "rust2ruby"
+status = "planned"
+
+[[port]]
+from = "kotlin"
+to = "c"
+module = "kotlin2c"
+status = "planned"
+
+[[port]]
+from = "kotlin"
+to = "nodejs"
+module = "kotlin2nodejs"
+status = "planned"
+
+[[port]]
+from = "kotlin"
+to = "python"
+module = "kotlin2python"
+status = "planned"
+
+[[port]]
+from = "kotlin"
+to = "rust"
+module = "kotlin2rust"
+status = "planned"
+
+[[port]]
+from = "kotlin"
+to = "ruby"
+module = "kotlin2ruby"
+status = "planned"
+
+[[port]]
+from = "ruby"
+to = "c"
+module = "ruby2c"
+status = "planned"
+
+[[port]]
+from = "ruby"
+to = "nodejs"
+module = "ruby2nodejs"
+status = "planned"
+
+[[port]]
+from = "ruby"
+to = "python"
+module = "ruby2python"
+status = "planned"
+
+[[port]]
+from = "ruby"
+to = "rust"
+module = "ruby2rust"
+status = "planned"
+
+[[port]]
+from = "ruby"
+to = "kotlin"
+module = "ruby2kotlin"
+status = "planned"

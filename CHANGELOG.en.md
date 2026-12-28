@@ -1,81 +1,136 @@
 # Changelog
 
-All notable changes to the COLA / RDZA project.
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and versioning follows [SemVer](https://semver.org/).
+This document describes the features and development phases of RDZA, COLA,
+OdRdza and the included ZŁOM prototype. It does not rewrite or reconstruct Git
+commit history.
 
-Note: the test-release numbering (v0.1.2) and the package version in
-`Cargo.toml` (0.3.0) are not unified yet.
+---
 
-## [Unreleased]
+## Unreleased
 
-### Added
-- A registry of 30 directed translation routes for C, Node.js, Python, Rust,
-  Kotlin and Ruby, plus `cola translate routes` and `cola translate plan`.
-- An experimental Python → Rust adapter: one typed function, `return`,
-  limited `if/else`, explicit rejection of unsupported syntax;
-  the Python `int` → Rust `i64` limitation is documented.
-- Translation and library-interoperability architecture documentation
-  (`docs/language-interop.md`, `docs/first-adapter.md`, `translations/`).
-- Ruby and Node.js language identifiers in package manifests.
-- Optional Tor SOCKS5 transport for HTTP(S) downloads (`cola transport-tor`).
-- Ed25519 registry-index signatures, trusted-key management, multiple HTTPS
-  registries, and exact-version lockfile synchronization.
-- Named HTTPS repositories, reusable package profiles, transaction history,
-  install locking, dependency lockfile generation, and pre-install
-  dependency planning.
-- Preflight of declared system tools, runtimes and native libraries;
-  rollback of newly installed packages on install failure.
-- Reverse-dependency protection, `cola doctor`, and `cola lock` snapshot export.
-- An aptitude-style interactive terminal package manager (`cola tui`) with
-  search, installed-only view, refresh, install, and confirmed removal.
-- OdRdza lifecycle actions: deps, configure, build, test, check, install,
-  package, clean and rebuild.
-- Package commands: download, outdated, check, freeze and cache management;
-  apt/pip-style aliases.
-- age file encryption (`cola crypto encrypt/decrypt`) and toolchain audit
-  (`cola audit`, including `--json`).
-- Maltego integration (transforms).
+### COLA — CLI and package management
 
-## [0.1.2] - 2026-12-26
+- Continued development of the Rust CLI program named `cola`
+within the RDZA ecosystem.
+- Package commands:
+`install`, `remove/uninstall`, `update/upgrade`, `search`, `info/show`,
+`list/ls`, `refresh`, `plan`, `repo`, `key`, `profile`, `doctor`, `lock`,
+`sync`, `history`, `download`, `outdated`, `check`, `freeze`, `cache`, `run`
+and `registry`.
+- `rdza.toml` manifests describe package kind, language, target,
+entry point, dependencies and host requirements.
+- Multiple HTTPS registries, semver versioning, recursive dependency
+resolution and the `rdza.lock` lockfile.
+- Installation plans with preflight checks and rollback of newly
+installed packages when a transaction fails.
+- Reverse-dependency protection, transaction history, package profiles
+and cache management.
+- Aptitude-style TUI with search, filtering, refresh, installation
+and confirmed removal.
 
-Test pre-release; Android ARM64 binary in `releases/v0.1.2/`.
+### Integrity, cryptography and security
 
-### Added
-- Expanded translation engine and intermediate representation (IR).
-- OdRdza descriptor support: `.rdza`, `.rdz`, `.rsni`.
-- Rust-first architecture for COLA, RDZA and OdRdza, and the Rust-based
-  Android application build direction.
+- SHA-256 archive verification before extraction and archive-path
+validation.
+- Optional Ed25519 registry-index signatures and trusted-key management.
+- Age-format passphrase-based file encryption.
+Existing files are not overwritten; new Unix files receive mode `0600`.
+- Optional Tor SOCKS5 transport for COLA HTTP(S) index and archive
+requests.
+- Tool and module auditing with text or JSON reports.
+Configured checks run only when explicitly requested.
 
-### Changed
-- Synchronized the `main` branch between GitLab and GitHub
-  (merge: synchronize GitLab main with COLA).
+### OdRdza and build workflows
 
-## 2026-12-25 — from RDZA to COLA
+- OdRdza project-lifecycle backend configured through
+`OdRdza.rdza`.
+- Available actions:
+`deps`, `configure`, `build`, `test`, `check`, `install`, `package`, `clean`
+and `rebuild`.
+- Shared build-backend selection: Cargo, CMake, Make, npm, Python,
+Gradle/Kotlin and OdRdza.
+- Tool checks through PATH and native-library checks through
+pkg-config. Recipe steps launch programs directly, without a shell.
 
-### Added
-- Initial migration of the RDZA package manager into its own repository:
-  `Cargo.toml`, `src/main.rs`, the `registry/index.json` registry,
-  PL/EN documentation, and the GitHub Actions workflow.
-- The `rdza-build` module with `rdza build` and `rdza clean` commands.
-- A safe GitLab ↔ GitHub synchronization script.
-- Archive-extraction hardening: path validation, rejection of symbolic and
-  hard links, SHA-256 verification (the `fix/archive-security` branch).
-- Single-job GitLab CI (`testy-rdza`: fmt-check, Clippy, tests, release
-  build) on `main` and merge requests, with no auto-formatting and no
-  pushing from CI.
+### Translation and interoperability
 
-### Changed
-- RDZA evolved into COLA: the `COLA_HOME` prefix, `cola sync` with a
-  lockfile, Ed25519 index signatures, build backends (Cargo, CMake, Make,
-  npm, Python, Gradle/Kotlin, OdRdza), `cola crypto`, Maltego transforms,
-  and Chimera Linux validation.
-- CI hardening: checkout fixes for the SHA-256 repository, the Chimera
-  toolchain, an optional Nikto scan only for an authorized staging target,
-  and avoiding concurrent formatter runs.
-- Android ARM64 validation and Rust formatting finalized before merging
-  `fix/archive-security` into `main` (GitLab MR !4).
+- Registry of 30 directional routes across C, Node.js, Python, Rust,
+Kotlin and Ruby.
+- Commands: `cola translate routes` and `cola translate plan`.
+- Module naming convention: `<source>2<target>`.
+- Experimental Python-to-Rust adapter for a restricted syntax subset,
+including typed functions and selected if/else constructs.
+- Documentation for the intermediate representation, semantic
+preservation and library interoperability.
 
-### Fixed
-- The default registry points at the RDZA-manager repository.
-- The CI formatter no longer pushes changes to branches or loops pipelines.
+**Implementation status:** 30 registry entries do not mean 30 completed
+translators. Python-to-Rust is experimental. The other routes are registered
+but not implemented.
+
+### Android
+
+- Defined the Rust-first direction: Android ABIs, Android NDK,
+JNI/NativeActivity, and APK packaging and signing with Android SDK tools.
+
+**Status:** this is a target architecture, not a claim that a universal APK
+pipeline is complete.
+
+### ZŁOM — independent shell
+
+- Added the independent Rust system-shell prototype ZŁOM.
+- Initial components include a command parser and the
+`sender`, `receiver`, `protocol` and `security` modules.
+
+**Status:** this is a prototype, not a complete system shell. The shared
+`/swap` channel remains a separate future component that requires an agreed
+protocol specification first.
+
+---
+
+### External integrations and tools
+
+- Restored a dedicated inventory of integrations and tool statuses.
+- Documented Cargo, CMake, Make, npm, Python, Gradle/Kotlin
+and OdRdza build backends, plus pkg-config library checks.
+- Distinguished Chimera Linux and Nikto probes, the local Maltego
+adapter, and the Metasploit metadata catalogue.
+- Marked Autopsy, The Sleuth Kit, bulk_extractor, hashdeep
+and binwalk as unconfirmed / planned adapters.
+- Added the Rust dependency overview and instructions for registering
+additional tools through cola-modules.toml.
+
+Details: [Integrations and tools](docs/integrations-and-tools.en.md).
+
+## v0.1.2 — prerelease
+
+- Preserved distribution materials and artifacts labelled `v0.1.2`.
+- The repository contains an Android aarch64 binary/archive and
+SHA-256 checksum files.
+- Release scope is described in the
+[release notes](releases/v0.1.2/RELEASE_NOTES_v0.1.2.md).
+
+---
+
+## Earlier development
+
+- Extracted the Rust package manager into its own repository.
+- Added the build module and shared build interface.
+- Added Polish and English documentation and Rust CI checks.
+- Gradually clarified project naming and separated RDZA, COLA
+and OdRdza responsibilities.
+
+---
+
+## Status terminology
+
+- **Implemented** — code for the feature exists in the current branch.
+- **Experimental** — works within a limited scope; full compatibility
+or production readiness must not be assumed.
+- **Registered / planned** — an inventory entry, description or
+architectural direction exists, but implementation is incomplete.
+- **Target** — intended architecture, not a current functional guarantee.
+
+---
+
+Commit history remains intact. This changelog explains it in terms of features
+and project phases.

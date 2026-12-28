@@ -3,6 +3,8 @@ mod build;
 mod crypto;
 mod i18n;
 mod odrdza;
+mod translation_ir;
+mod translations;
 mod tui;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -315,7 +317,11 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
     if !["library", "application", "plugin", "runtime"].contains(&m.package.kind.as_str()) {
         return Err(format!("unsupported package.kind: {}", m.package.kind));
     }
-    if !["rust", "python", "node", "kotlin", "c", "native"].contains(&m.package.language.as_str()) {
+    if ![
+        "rust", "python", "node", "nodejs", "kotlin", "c", "ruby", "native",
+    ]
+    .contains(&m.package.language.as_str())
+    {
         return Err(format!(
             "unsupported package.language: {}",
             m.package.language
@@ -1846,9 +1852,9 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola crypto <encrypt|decrypt> <PLIK> [--output PLIK]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola crypto <encrypt|decrypt> <PLIK> [--output PLIK]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
     } else {
-        println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola crypto <encrypt|decrypt> <FILE> [--output FILE]\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
+        println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola crypto <encrypt|decrypt> <FILE> [--output FILE]\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
     }
 }
 fn main() {
@@ -1857,6 +1863,7 @@ fn main() {
         usage();
         return;
     };
+    let cmd = cmd.to_ascii_lowercase();
     let rest: Vec<String> = args.collect();
     match cmd.as_str() {
         "--help" | "-h" | "help" => usage(),
@@ -1864,6 +1871,7 @@ fn main() {
         "clean" => build::clean(&rest).unwrap_or_else(|e| fail(e)),
         "odrdza" => build::odrdza_action(&rest).unwrap_or_else(|e| fail(e)),
         "transport-tor" => transport_tor_command(&rest).unwrap_or_else(|e| fail(e)),
+        "translate" => translations::run(&rest).unwrap_or_else(|e| fail(e)),
         "tui" | "ui" => tui::run().unwrap_or_else(|e| fail(e)),
         "init" => {
             let dir = rest

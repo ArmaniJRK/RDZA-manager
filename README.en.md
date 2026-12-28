@@ -1,279 +1,267 @@
-# COLA / RDZA — package and application manager
+# RDZA — package, application and tool manager
 
-[Polski](README.md) · [Changelog](CHANGELOG.en.md)
+[Polski](README.md) · [Changelog](CHANGELOG.en.md) · [Project history](CHANGELOG)
 
-COLA is a package and application manager written in Rust, inspired by `apt`,
-Pop!_Shop and `pip`. It started as **RDZA**; today the binary and the Cargo package
-are named **cola**, while the RDZA name remains in the repository name, the manifest
-format (`rdza.toml`), the lockfile (`rdza.lock`) and the **OdRdza** build backend.
+[Integrations and tools](docs/integrations-and-tools.en.md) · [Integracje PL](docs/integrations-and-tools.md)
 
-> **Status: pre-release.** The project moves fast and is not yet a stable production
-> tool. The latest test release is **v0.1.2** (Android ARM64), while `Cargo.toml`
-> declares package version **0.3.0** — the two numberings are not unified yet.
-> The default registry (`registry/index.json`) is currently empty, so registry
-> installs need your own index; installing from a local archive or a Git source
-> works independently of the registry.
+RDZA is an ecosystem for managing packages, applications, dependencies and
+build workflows. Its current user-facing program is written in Rust and
+exposes a CLI named **COLA** (command: `cola`). The names describe different
+project layers. This project is under active development; implemented,
+experimental and target features are distinguished below.
 
-## Features
+## Names and responsibilities
 
-- Install packages from a local `.tar.gz` archive, a Git source, or a remote
-  registry (JSON index with name, semver version, archive URL and SHA-256).
-- Recursive semver dependency resolution with cycle detection and an install
-  plan (`cola plan`) shown before anything runs.
-- Transactional installs: system-requirement preflight, SHA-256 verification
-  before extraction, and rollback of newly installed packages on failure.
-- Reverse-dependency protection — `cola remove` refuses to remove a package
-  another installed package requires.
-- Lockfile `rdza.lock`: `cola lock` records exact versions, `cola sync`
-  installs exactly those versions.
-- Multiple registries (`cola repo`), TOML package profiles (`cola profile`),
-  transaction history, archive cache, `cola outdated`, `cola check`,
-  `cola freeze`, `cola doctor`.
-- **Ed25519** registry-index signatures with trusted-key management (`cola key`)
-  and mandatory verification mode (`require_signatures = true`).
-- Optional download transport through a local **Tor SOCKS5** proxy
-  (`cola transport-tor`), with remote DNS resolution and TLS verification on.
-- **OdRdza** build backend (`.rdza`, `.rdz`, `.rsni` descriptors) plus
-  autodetection of Cargo, CMake, Make, npm, Python and Gradle/Kotlin
-  (`cola build`, `cola odcola ...`).
-- Aptitude-style terminal UI (`cola tui`): browse, search, install and remove
-  with plan confirmation.
-- **age** file encryption (`cola crypto encrypt/decrypt`), passphrase without
-  echo, no overwriting of outputs, `0600` permissions on Unix.
-- Toolchain audit (`cola audit`, including `--json` for CI) with modules defined
-  in `cola-modules.toml`.
-- A registry of 30 directed translation routes between C, Node.js, Python,
-  Rust, Kotlin and Ruby (`cola translate routes/plan`), plus one working,
-  experimental **Python → Rust** adapter with an explicitly limited subset.
-- Maltego integration (transforms in `integrations/maltego/`).
+- **RDZA** — the package-management ecosystem: metadata, indexes,
+versions, dependencies, installation, cache and synchronization.
+- **COLA** — the current CLI program and orchestration layer.
+The current executable is named `cola`.
+- **OdRdza** — a configurable backend for building, testing and packaging
+projects. It is not the package manager or a language translator.
+- **ZŁOM** — an independent Rust system-shell project. Its current
+prototype lives under `zlom/` and is independent of COLA/OdRdza.
 
-Supported package languages: Rust, Python, Node.js, Kotlin, C, Ruby and native
-binaries. Non-Rust applications declare a runtime and entrypoint in the manifest;
-native packages declare an exact target.
-
-## Building and tests
-
-Rust 1.85 or newer is required (edition 2021).
-
-```sh
-cargo test
-cargo build --release
-./target/release/cola --help
-```
-
-CI-style checks:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test --all-targets
-cargo build --release
-```
-
-A test binary for Android ARM64 is in `releases/v0.1.2/`
-(with the `.tar.gz` archive, SHA-256 sums and release notes).
+The repository is named RDZA-manager, while Cargo currently defines the
+package and binary as cola, version 0.3.0, Rust Edition 2021 and minimum Rust
+1.85. Repository, ecosystem and executable names refer to different layers.
 
 ## Quick start
 
-```sh
-cola doctor                 # environment diagnostics
-cola search <TEXT>          # search the registry
-cola plan <PACKAGE>         # show the dependency plan before installing
-cola install <PACKAGE[@VERSION]|PATH|GIT_URL>
-cola list                   # installed packages
-cola run <APPLICATION> [ARGUMENTS...]
-cola update                 # update everything (or one: cola update <PACKAGE>)
-cola remove <PACKAGE>
-```
+Requires Rust/Cargo compatible with rust-version in Cargo.toml.
 
-Installs default to `~/.rdza`; `COLA_HOME` changes the prefix.
+    cargo test
+    cargo build --release
+    ./target/release/cola --help
 
-## Commands
+## COLA package-management features
 
-```sh
-cola install <PACKAGE[@VERSION]|PATH|GIT_URL>
-cola remove <PACKAGE>           # alias: uninstall
-cola update [PACKAGE]            # alias: upgrade
-cola search <TEXT>
-cola info <PACKAGE>              # alias: show
-cola list                        # alias: ls
-cola refresh                     # fetch current registry metadata
-cola plan <PACKAGE[@VERSION]>    # dependencies and requirements before install
-cola repo list|add|remove        # multiple registries
-cola key list|add|remove         # trusted Ed25519 signature keys
-cola profile list|show|install <FILE>
-cola doctor                      # environment and install-consistency diagnostics
-cola lock                        # write the dependency graph to rdza.lock
-cola sync                        # install exact versions from rdza.lock
-cola history                     # transaction history
-cola download <PACKAGE[@VERSION]> # fetch and verify an archive into the cache
-cola outdated
-cola check                       # version consistency of installed dependencies
-cola freeze                      # installed packages as name==version
-cola cache list
-cola cache clean
-cola run <APPLICATION> [ARGUMENTS...]
-cola registry
-cola tui                         # alias: ui
-cola build [--system odrdza]     # build-backend autodetection
-cola odcola deps|configure|build|test|check|install|package|clean|rebuild
-cola crypto encrypt <FILE>
-cola crypto decrypt <FILE.age>
-cola audit [--json] [--strict] [--run]
-cola transport-tor on|off|status|test
-cola translate routes
-cola translate plan <SOURCE> <TARGET>
-cola translate python2rust <input.py> [output.rs]
-```
+The program handles local packages, Git sources, a remote index, semver
+versions and dependencies. The rdza.toml manifest describes package name,
+version, kind, language, target, application entry point, dependencies and
+host requirements.
 
-## Package manifest
+    cola install <PACKAGE[@VERSION]|PATH|GIT_URL>
+    cola remove <PACKAGE>          # alias: uninstall
+    cola update [PACKAGE]           # alias: upgrade
+    cola search <TEXT>
+    cola info <PACKAGE>             # alias: show
+    cola list                       # alias: ls
+    cola refresh
+    cola plan <PACKAGE[@VERSION]>
+    cola repo list|add|remove
+    cola key list|add|remove
+    cola profile list|show|install <FILE>
+    cola doctor
+    cola lock
+    cola sync
+    cola history
+    cola download <PACKAGE[@VERSION]>
+    cola outdated
+    cola check
+    cola freeze
+    cola cache list
+    cola cache clean
+    cola run <APP> [ARGS...]
+    cola registry
 
-A package archive contains `rdza.toml`:
+Command details:
+- download fetches an archive into the cache and verifies SHA-256; it does not
+install it.
+- plan preflights requirements and displays the dependency plan before
+installation.
+- lock writes resolved versions to rdza.lock; sync restores versions from the
+lockfile.
+- check verifies installed dependency compatibility; freeze prints a package
+snapshot.
+- remove protects packages required by other installed packages.
+- Profile installation is preflighted and transactional; newly installed
+packages are rolled back if the transaction fails.
+- doctor diagnoses the environment and installed-package consistency.
 
-```toml
-[package]
-name = "my-app"
-version = "1.0.0"
-description = "Example app"
-kind = "application"   # library | application | plugin | runtime
-language = "rust"      # rust | python | node | nodejs | kotlin | c | ruby | native
+### Registries, integrity and installation
 
-[application]
-bin = "my-app"
-# script apps:    runtime = "python3", entrypoint = "src/main.py"
-# native binaries: target = "aarch64-linux-android", entrypoint = "bin/my-app"
+- Multiple named HTTPS registries.
+- Index entries with semver versions, archive URLs and SHA-256 digests.
+- Archive SHA-256 verification before extraction and archive-path validation.
+- Optional Ed25519 index signatures and trusted-key management.
+- Signature enforcement through require_signatures = true in
+~/.rdza/config.toml.
+- Dependency-cycle detection, reverse-dependency protection and transactional
+rollback.
+- Host requirements can declare tools, runtimes and libraries. Executables are
+checked on PATH and libraries through pkg-config; COLA does not automatically
+install host system libraries.
 
-[dependencies]
-some-library = "^1.2"
+An index signature and an archive digest are different mechanisms. The current
+implementation verifies index signatures, not publisher signatures on every
+archive. Without signature enforcement, an unsigned index may be accepted with
+a warning.
 
-[requirements]
-tools = ["git", "cargo"]
-runtimes = ["python3"]
-libraries = ["openssl", "zlib"]
-```
+### Terminal UI and profiles
 
-Before installing, COLA checks programs in `PATH` and libraries via `pkg-config`,
-resolves dependencies recursively and prints the plan deepest-first. In the TUI the
-plan requires confirmation. On failure the transaction removes the new packages
-and leaves the previous state intact.
+cola tui (alias cola ui) opens an aptitude-style interactive manager: browse
+registry and local packages, filter, refresh, install and remove after
+confirmation.
 
-Package profiles are TOML files with package sets installed as one transaction:
+Keys: ↑/↓ or j/k — select; / — search; Tab — all/installed; i — install; d —
+remove; R — refresh; q — quit.
 
-```toml
-name = "rust-dev"
-description = "Rust development tools"
-packages = ["rdza-core@^0.3", "odrdza-backend@^0.1"]
-```
+TOML profiles define reusable package sets installed together.
 
-## Remote registry and signatures
+## Build backends and OdRdza
 
-The default index is `registry/index.json` in this repository (currently empty).
-Override it with the `RDZA_REGISTRY` variable or an entry in `~/.rdza/config.toml`,
-and add more registries with `cola repo add`.
+The shared cola build command detects a backend or lets the user select one
+with --system. Integrated build paths include Cargo, CMake, Make, npm, Python,
+Gradle/Kotlin and OdRdza. Availability depends on host tools and project
+configuration.
 
-Each index release carries a name, semver version, archive URL and SHA-256;
-the sum is verified before extraction. Indexes can be Ed25519-signed:
+OdRdza is a configurable project-lifecycle backend described by OdRdza.rdza.
+Its actions are:
 
-```sh
-cola key add rdza-main <BASE64_PUBLIC_KEY>   # public key: 32 bytes, Base64
-```
+    cola odrdza deps
+    cola odrdza configure
+    cola odrdza build
+    cola odrdza test
+    cola odrdza check
+    cola odrdza install
+    cola odrdza package
+    cola odrdza clean
+    cola odrdza rebuild
 
-```toml
-# ~/.rdza/config.toml
-require_signatures = true
-```
+The descriptor declares tools/libraries and step programs, arguments, working
+directories and environment. Programs are launched directly, without a shell;
+the working directory must remain inside the project. OdRdza does not install
+host system packages. OdRdza.rdza is an executable recipe, not a sandbox — run
+trusted descriptors only.
 
-The signature covers the canonical JSON of the `packages` array
-(`serde_json::to_vec(packages)`). Without `require_signatures`, unsigned indexes
-are accepted with a warning; enable enforcement for production use.
+## Language translation and interoperability
 
-## Security
+The language family contains C, Node.js, Python, Rust, Kotlin and Ruby. The
+registry describes 30 independent directional routes, each named
+<source>2<target>.
 
-- SHA-256 of every archive verified before extraction.
-- Archive paths validated; symbolic and hard links rejected
-  (path-traversal protection).
-- Ed25519 index signatures, exact-version lockfile, transactional rollback,
-  reverse-dependency checks.
-- age file encryption with a no-echo passphrase and `0600` permissions.
-- The Tor transport keeps TLS verification on; COLA neither installs nor starts
-  Tor automatically and does not tunnel external Git commands.
+    cola translate routes
+    cola translate plan python rust
+    cola translate python2rust input.py [output.rs]
 
-Not there yet: per-archive signatures, commit pinning and signature verification
-for Git installs, dpkg/rpm integration, and a graphical store.
+**30 entries do not mean 30 finished translators.** The only currently
+executable route is an experimental, limited Python-to-Rust adapter: typed
+functions, int/bool parameters and return types, a single return, literals,
+names, parentheses, unary minus, integer arithmetic and a restricted if/else
+form. Unsupported syntax is rejected. Python integers are arbitrary precision;
+mapping them to Rust i64 does not preserve that property.
 
-## OdRdza — build backend
+The other routes are registered but not implemented. Production status
+requires a parser, semantic mapping, emitter/binding, diagnostics, conformance
+tests, dependency/license handling and CI. See docs/language-interop.md,
+translations/README.md and docs/first-adapter.md.
 
-OdRdza is a configurable CMake/Make-style build backend. A descriptor
-(`OdRdza.rdza`, also `.rdz` and `.rsni`) describes required tools, system
-libraries and deps/configure/build/test/check/install/package/clean/rebuild
-command sequences. Programs run without a shell, with separate arguments;
-system packages are installed by the user with the platform package manager —
-OdRdza never installs them automatically. See [docs/odrdza.md](docs/odrdza.md).
+**Rust-first rule:** Rust is the primary implementation language for the core
+and the default migration target. Other languages provide interoperability,
+library reuse and migration paths. Prefer FFI/ABI, official bindings,
+WebAssembly or RPC before rewriting libraries.
 
-Rust is the primary implementation language of COLA, RDZA and OdRdza; other
-languages are handled by the integration and migration layer. The target APK
-pipeline (Rust compiled for Android ABIs with the NDK, JNI/NativeActivity,
-packaging, alignment, signing and verification with Android SDK tools) is an
-architecture direction, not a finished feature — it still needs a complete
-backend, ABI tests, packaging, signing and CI.
+## Android and APK builds
 
-## Language translation
+The target direction is Rust application logic, compilation for selected
+Android ABIs with the Android NDK, JNI/NativeActivity integration, then
+manifest/resource assembly, packaging, alignment, signing and APK verification
+with Android SDK tools. Kotlin/Java may act as a thin bridge to platform APIs.
 
-The registry covers 30 directed routes between C, Node.js, Python, Rust, Kotlin
-and Ruby; each route has a `<source>2<target>` module. The registry alone does
-not mean working translators: a route is supported only after its parser,
-semantics mapping, generator, conformance tests and CI exist. External libraries
-are integrated first through FFI/ABI, official bindings or WebAssembly instead
-of being rewritten automatically.
+This is a target architecture, not a claim that a complete automated APK
+pipeline exists. Full support requires the backend, ABI and device/emulator
+tests, signature verification and CI.
 
-One experimental adapter works today, **Python → Rust**: a single file with one
-typed function (`int` → `i64`, `bool` → `bool`), a `return` statement, limited
-`if/else`, literals, names, parentheses, unary minus and `+`, `-`, `*`.
-Unsupported syntax is rejected explicitly. Python `int` is arbitrary precision
-while the adapter maps it to `i64`, so computations outside the 64-bit range are
-not preserved. See [docs/first-adapter.md](docs/first-adapter.md),
-[docs/language-interop.md](docs/language-interop.md) and
-[translations/README.md](translations/README.md).
+## File encryption
+
+cola crypto encrypt FILE and cola crypto decrypt FILE.age use the age format
+and passphrase-based encryption (scrypt). Passphrases are entered without
+echo, a minimum of 12 bytes is required, input files are never overwritten,
+and new Unix files receive mode 0600. This is not a custom cryptographic
+algorithm or package-signing mechanism.
+
+    cola crypto encrypt backup.tar
+    cola crypto decrypt backup.tar.age
+    cola crypto encrypt config.toml --output config.toml.age
+
+## Tool and module audit
+
+    cola audit
+    cola audit --json
+    cola audit --strict
+    cola audit --run
+
+The audit checks tool availability and versions, can emit JSON and — only with
+explicit --run — executes configured checks. Extra modules are described in
+cola-modules.toml, based on cola-modules.example.toml. Configured programs run
+with the user's permissions, so use trusted entries only. Nikto scanning
+requires an explicit authorized target through COLA_NIKTO_TARGET.
+
+## Tor transport
+
+COLA can route its own HTTP(S) index and archive requests through a local Tor
+SOCKS5 proxy with remote DNS resolution.
+
+    cola transport-tor on
+    cola transport-tor on socks5h://127.0.0.1:9050
+    cola transport-tor status
+    cola transport-tor test
+    cola transport-tor off
+
+A running Tor service is required. The setting is stored in
+~/.rdza/config.toml; COLA_TOR_PROXY can override the proxy. TLS remains
+enabled. This transport does not tunnel external Git processes.
+
+## ZŁOM — independent shell prototype
+
+ZŁOM lives under zlom/ and is developed as a separate Rust shell. The current
+code is an early prototype containing a command parser and
+sender/receiver/protocol/security components. It is not yet a complete system
+shell or a finished secure IPC channel.
+
+ZŁOM is not a COLA or OdRdza submodule. A shared data and command channel
+(working name /swap) remains a separate future component; its protocol and
+security boundaries must be specified before implementation.
 
 ## Repository layout
 
-```text
-src/main.rs            package-manager core and CLI
-src/build.rs           build backends
-src/odrdza.rs          OdRdza backend
-src/crypto.rs          age file encryption
-src/audit.rs           toolchain audit (cola audit)
-src/tui.rs             terminal interface
-src/translations.rs    translation-route registry
-src/translation_ir.rs  translation intermediate representation
-src/i18n.rs            internationalization
-registry/index.json    default registry index (currently empty)
-docs/                  module documentation
-translations/          language ports and route registry
-integrations/maltego/  Maltego transforms
-releases/, dist/       test-release binaries and notes
-scripts/               repository synchronization scripts
-```
+- src/ — COLA program source.
+- translations/ — route registry and interoperability documentation.
+- registry/ — package index.
+- docs/ — technical documentation.
+- zlom/ — independent ZŁOM shell prototype.
+- dist/ and releases/ — artifacts and release materials.
+- .github/workflows/ and .gitlab-ci.yml — CI automation.
 
-## CI
+## Security and limitations
 
-- GitHub Actions (`.github/workflows/rdza-rust-ci.yml`): formatting, Clippy,
-  tests, release build, Chimera Linux validation, and an optional Nikto scan
-  only for a manually supplied, authorized staging target.
-- GitLab CI (`.gitlab-ci.yml`): a single `testy-rdza` job on pushes to `main`
-  and merge requests; no auto-formatting and no pushing from CI.
+The project includes archive SHA-256 verification, path validation, rejection
+of symbolic/hard links in the supported extraction flow, optional Ed25519
+index signatures, reverse-dependency checks, installation rollback and age
+file encryption. This does not mean all inputs and scripts are sandboxed.
 
-## Libraries
+Limitations: no publisher signature for every archive; direct Git installs do
+not yet provide full commit pinning and signature verification; OdRdza recipes
+and audit configurations launch programs with the user's permissions; Tor
+covers COLA HTTP(S) requests, not external Git. Never store keys, passphrases
+or secrets in the repository.
 
-Rust dependencies are declared in `Cargo.toml`, including `reqwest` (HTTPS,
-rustls, SOCKS), `serde`/`serde_json`/`toml` (manifests and index), `semver`,
-`flate2`/`tar` (archives), `sha2` (SHA-256), `crossterm` (TUI),
-`base64`/`ed25519-dalek` (signatures), and `age`/`rpassword` (file encryption).
-COLA does not replace Cargo — it builds and manages application packages, while
-Rust library dependencies are still resolved by Cargo.
+## Documentation
+
+- docs/odrdza.md — OdRdza backend.
+- docs/rdza-build.md — shared build interface.
+- docs/cola-crypto.md — file encryption.
+- docs/cola-audit.md — tool audit.
+- docs/language-interop.md — translation architecture.
+- docs/first-adapter.md — Python-to-Rust adapter.
+- CHANGELOG.en.md and CHANGELOG — project history.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see LICENSE.
 
-Author: ArmaniJRK.
+## External program integrations
+
+See the integration inventory for build backends, libraries, Chimera Linux,
+Maltego, Nikto, Metasploit and forensic tools, with implementation statuses:
+[docs/integrations-and-tools.en.md](docs/integrations-and-tools.en.md).
