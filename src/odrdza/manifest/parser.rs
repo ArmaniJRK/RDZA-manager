@@ -402,7 +402,7 @@ pub fn validate(project: &Project) -> Result<(), String> {
 
     if !matches!(
         project.build.kind.as_str(),
-        "executable" | "library" | "static-library"
+        "executable" | "library" | "static-library" | "proc-macro"
     ) {
         return Err(format!("unsupported build type '{}'", project.build.kind));
     }
