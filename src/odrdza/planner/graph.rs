@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::odrdza::{
+    dependencies::ResolvedLocalGraph,
     language::LanguageId,
     manifest::{self, Project},
 };
@@ -11,6 +12,7 @@ pub enum TaskKind {
     CompileC,
     BuildRustExecutable,
     BuildRustRlib,
+    BuildRustProcMacro,
     BuildRustStaticLibrary,
     BuildCStaticLibrary,
     BuildCExecutable,
@@ -31,10 +33,20 @@ pub struct BuildTask {
 pub struct BuildPlan {
     pub tasks: Vec<BuildTask>,
     pub output: String,
+    /// Local dependency graph resolved from the same manifest used for planning.
+    pub local_dependencies: Option<ResolvedLocalGraph>,
 }
 
 pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
     manifest::validate(project)?;
+
+    let local_dependencies = if project.dependencies.local.is_empty() {
+        None
+    } else {
+        let manifest = super::super::package_manifest_path(root)
+            .ok_or("local dependencies require a Project.rdza manifest on disk")?;
+        Some(super::super::dependencies::resolve_local(root, &manifest, project)?)
+    };
 
     let language = LanguageId::from_name(&project.project.language)
         .ok_or_else(|| format!("unknown project language: {}", project.project.language))?;
@@ -96,7 +108,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
 
     if !matches!(
         project.build.kind.as_str(),
-        "executable" | "library" | "static-library"
+        "executable" | "library" | "static-library" | "proc-macro"
     ) {
         return Err("unsupported build configuration".into());
     }
@@ -155,6 +167,10 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
             TaskKind::BuildRustRlib,
             format!("lib{}.rlib", project.build.output),
         ),
+        (LanguageId::Rust, "proc-macro") => (
+            TaskKind::BuildRustProcMacro,
+            format!("lib{}{}", project.build.output, std::env::consts::DLL_SUFFIX),
+        ),
         (LanguageId::Python, "executable") => {
             (TaskKind::PreparePython, project.build.output.clone())
         }
@@ -178,6 +194,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
     let id = match kind {
         TaskKind::BuildRustExecutable => "rust-executable",
         TaskKind::BuildRustRlib => "rust-rlib",
+        TaskKind::BuildRustProcMacro => "rust-proc-macro",
         TaskKind::BuildRustStaticLibrary => "rust-static-library",
         TaskKind::BuildCStaticLibrary => "c-static-library",
         TaskKind::BuildCExecutable => "c-executable",
@@ -194,7 +211,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
         output: output.clone(),
     });
 
-    Ok(BuildPlan { tasks, output })
+    Ok(BuildPlan { tasks, output, local_dependencies })
 }
 
 #[cfg(test)]
@@ -458,4 +475,151 @@ c = ["native/*.c"]
         assert_eq!(plan.tasks[2].kind, TaskKind::BuildCStaticLibrary);
         assert!(plan.output.ends_with("libdemo.a"));
     }
+    #[test]
+    fn creates_rust_proc_macro_host_task() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/lib.rs"),
+            "extern crate proc_macro; use proc_macro::TokenStream; #[proc_macro] pub fn demo(_: TokenStream) -> TokenStream { \"()\".parse().unwrap() }",
+        ).unwrap();
+        let source = r#"
+project {
+name = "demo-macro"
+version = "2026"
+language = "rust"
+edition = "2021"
+}
+build {
+type = "proc-macro"
+entry = "src/lib.rs"
+output = "demo_macro"
+}
+sources {
+rust = ["src/lib.rs"]
+}
+"#;
+        let project = manifest::parse(source).unwrap();
+        let plan = create(dir.path(), &project).unwrap();
+        assert_eq!(plan.tasks.last().unwrap().kind, TaskKind::BuildRustProcMacro);
+        assert!(plan.output.ends_with(std::env::consts::DLL_SUFFIX));
+    }
+
+
+
+    #[test]
+    fn planner_includes_resolved_local_dependency_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::create_dir_all(root.join("libs/math/src")).unwrap();
+        std::fs::write(root.join("libs/math/src/lib.rs"), "pub fn value() {}").unwrap();
+
+        std::fs::write(
+            root.join("Project.rdza"),
+            r#"
+project {
+    name = "root-app"
+    version = "2026"
+    language = "rust"
+}
+build {
+    type = "executable"
+    entry = "src/main.rs"
+    output = "root_app"
+}
+sources {
+    rust = ["src/**/*.rs"]
+}
+dependencies {
+    local = ["libs/math"]
+}
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("libs/math/Project.rdza"),
+            r#"
+project {
+    name = "math"
+    version = "2026"
+    language = "rust"
+}
+build {
+    type = "library"
+    entry = "src/lib.rs"
+    output = "math"
+}
+sources {
+    rust = ["src/**/*.rs"]
+}
+"#,
+        )
+        .unwrap();
+
+        let project = manifest::parse_file(&root.join("Project.rdza")).unwrap();
+        let plan = create(root, &project).unwrap();
+        let graph = plan.local_dependencies.as_ref().unwrap();
+        assert_eq!(graph.packages.len(), 1);
+        assert_eq!(graph.packages[0].name, "math");
+    }
+
+
+
+    #[test]
+    fn planner_resolves_three_level_dependency_chain_in_build_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for package in ["src", "libs/math/src", "libs/math/core/src"] {
+            std::fs::create_dir_all(root.join(package)).unwrap();
+        }
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("libs/math/src/lib.rs"), "pub fn math() {}").unwrap();
+        std::fs::write(root.join("libs/math/core/src/lib.rs"), "pub fn core() {}").unwrap();
+
+        let manifest = |name: &str, entry: &str, local: &str| format!(r#"
+project {{
+    name = "{name}"
+    version = "2026"
+    language = "rust"
+    edition = "2021"
+}}
+build {{
+    type = "{kind}"
+    entry = "{entry}"
+    output = "{name}"
+}}
+sources {{
+    rust = ["src/**/*.rs"]
+}}
+{local}
+"#, kind = if name == "root-app" { "executable" } else { "library" });
+
+        std::fs::write(root.join("Project.rdza"), manifest(
+            "root-app", "src/main.rs",
+            r#"dependencies {\n    local = ["libs/math"]\n}"#,
+        )).unwrap();
+        std::fs::write(root.join("libs/math/Project.rdza"), manifest(
+            "math", "src/lib.rs",
+            r#"dependencies {\n    local = ["core"]\n}"#,
+        )).unwrap();
+        std::fs::write(root.join("libs/math/core/Project.rdza"), manifest(
+            "core", "src/lib.rs", "",
+        )).unwrap();
+
+        let project = manifest::parse_file(&root.join("Project.rdza")).unwrap();
+        let plan = create(root, &project).unwrap();
+        let graph = plan.local_dependencies.unwrap();
+
+        assert_eq!(graph.packages.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+                   vec!["core", "math"]);
+        assert_eq!(graph.packages[1].dependencies, vec![
+            root.join("libs/core/Project.rdza").canonicalize().unwrap()
+        ]);
+        assert_eq!(graph.root_dependencies, vec![
+            root.join("libs/math/Project.rdza").canonicalize().unwrap()
+        ]);
+    }
+
 }

@@ -30,6 +30,8 @@ fn check_blocks(document: &Document) -> Result<(), String> {
         "build",
         "sources",
         "dependencies",
+        "build-script",
+        "build-dependencies",
         "features",
         "profiles",
         "package",
@@ -43,6 +45,20 @@ fn check_blocks(document: &Document) -> Result<(), String> {
             return Err(format!(
                 "unknown RDZA block '{}' at line {}",
                 block.name, block.line
+            ));
+        }
+
+        if block.name != "profiles" && !block.children.is_empty() {
+            return Err(format!(
+                "nested blocks are not supported inside '{}' (line {})",
+                block.name, block.line
+            ));
+        }
+
+        if block.name == "profiles" && block.children.is_empty() && !block.assignments.is_empty() {
+            return Err(format!(
+                "profiles block accepts named child blocks only (line {})",
+                block.line
             ));
         }
     }
@@ -84,9 +100,13 @@ fn value<'a>(block: &'a Block, key: &str) -> Option<&'a Value> {
 
 fn required_string(block: &Block, key: &str) -> Result<String, String> {
     match value(block, key) {
-        Some(Value::String(value)) => Ok(value.clone()),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(value.clone()),
+        Some(Value::String(_)) => Err(format!(
+            "property '{}' in block '{}' cannot be empty",
+            key, block.name
+        )),
         Some(_) => Err(format!(
-            "property '{}' in block '{}' must be a quoted string",
+            "property '{}' in block '{}' must be a non-empty quoted string",
             key, block.name
         )),
         None => Err(format!(
@@ -98,9 +118,13 @@ fn required_string(block: &Block, key: &str) -> Result<String, String> {
 
 fn optional_string(block: &Block, key: &str) -> Result<Option<String>, String> {
     match value(block, key) {
-        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
+        Some(Value::String(_)) => Err(format!(
+            "property '{}' in block '{}' cannot be empty",
+            key, block.name
+        )),
         Some(_) => Err(format!(
-            "property '{}' in block '{}' must be a quoted string",
+            "property '{}' in block '{}' must be a non-empty quoted string",
             key, block.name
         )),
         None => Ok(None),
@@ -112,8 +136,8 @@ fn string_or_default(block: &Block, key: &str, default: &str) -> Result<String, 
 }
 
 fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
-    match value(block, key) {
-        None => Ok(Vec::new()),
+    let values = match value(block, key) {
+        None => return Ok(Vec::new()),
         Some(Value::List(values)) => values
             .iter()
             .map(|value| match value {
@@ -123,9 +147,21 @@ fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
                     block.name, key
                 )),
             })
-            .collect(),
-        Some(_) => Err(format!("property '{}.{}' must be a list", block.name, key)),
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => return Err(format!("property '{}.{}' must be a list", block.name, key)),
+    };
+
+    let mut seen = std::collections::BTreeSet::new();
+    for item in &values {
+        if item.trim().is_empty() {
+            return Err(format!("empty item in '{}.{}' is not allowed", block.name, key));
+        }
+        if !seen.insert(item) {
+            return Err(format!("duplicate item '{}' in '{}.{}'", item, block.name, key));
+        }
     }
+
+    Ok(values)
 }
 
 fn read_package(block: Option<&Block>) -> Result<PackageMetadata, String> {
@@ -235,6 +271,21 @@ fn read_dependencies(block: Option<&Block>) -> Result<Dependencies, String> {
     })
 }
 
+fn read_build_script(block: Option<&Block>) -> Result<Option<BuildScriptConfig>, String> {
+    let Some(block) = block else { return Ok(None); };
+    check_keys(block, &["entry"])?;
+    Ok(Some(BuildScriptConfig { entry: required_string(block, "entry")? }))
+}
+
+fn read_build_dependencies(block: Option<&Block>) -> Result<BuildDependencies, String> {
+    let Some(block) = block else { return Ok(BuildDependencies::default()); };
+    check_keys(block, &["registry", "local"])?;
+    Ok(BuildDependencies {
+        registry: string_list(block, "registry")?,
+        local: string_list(block, "local")?,
+    })
+}
+
 fn read_features(block: Option<&Block>) -> Result<Features, String> {
     let Some(block) = block else {
         return Ok(Features::default());
@@ -340,6 +391,8 @@ fn from_document(document: Document) -> Result<Project, String> {
         build: read_build(build_block)?,
         sources: read_sources(find_block(&document, "sources")?)?,
         dependencies: read_dependencies(find_block(&document, "dependencies")?)?,
+        build_script: read_build_script(find_block(&document, "build-script")?)?,
+        build_dependencies: read_build_dependencies(find_block(&document, "build-dependencies")?)?,
         features: read_features(find_block(&document, "features")?)?,
         profiles: read_profiles(find_block(&document, "profiles")?)?,
         artifacts: read_artifacts(find_block(&document, "artifacts")?)?,
@@ -402,9 +455,26 @@ pub fn validate(project: &Project) -> Result<(), String> {
 
     if !matches!(
         project.build.kind.as_str(),
-        "executable" | "library" | "static-library"
+        "executable" | "library" | "static-library" | "proc-macro"
     ) {
         return Err(format!("unsupported build type '{}'", project.build.kind));
+    }
+
+    let language = LanguageId::from_name(&project.project.language)
+        .ok_or_else(|| format!("unsupported project language '{}'", project.project.language))?;
+    let compatible = match language {
+        LanguageId::Rust => true,
+        LanguageId::C => matches!(project.build.kind.as_str(), "executable" | "static-library"),
+        LanguageId::Python | LanguageId::NodeJs | LanguageId::Kotlin => {
+            project.build.kind == "executable"
+        }
+    };
+    if !compatible {
+        return Err(format!(
+            "build type '{}' is not supported for language '{}'",
+            project.build.kind,
+            language.as_str()
+        ));
     }
 
     if !matches!(project.build.mode.as_str(), "native" | "rust-translation") {
@@ -413,6 +483,29 @@ pub fn validate(project: &Project) -> Result<(), String> {
 
     if !safe_relative_path(&project.build.entry) {
         return Err("build entry must be a safe relative path".into());
+    }
+    if let Some(script) = &project.build_script {
+        if language != LanguageId::Rust {
+            return Err("build scripts are currently supported only for Rust projects".into());
+        }
+        if !safe_relative_path(&script.entry) {
+            return Err("build script entry must be a safe relative path".into());
+        }
+    }
+    for dependency in &project.build_dependencies.local {
+        if !safe_relative_path(dependency) {
+            return Err(format!("unsafe local build dependency path: {dependency}"));
+        }
+    }
+    for dependency in &project.build_dependencies.registry {
+        let Some((name, requirement)) = dependency.split_once("@") else {
+            return Err(format!("invalid registry build dependency: {dependency}"));
+        };
+        if !valid_name(name) || requirement.trim().is_empty() {
+            return Err(format!("invalid registry build dependency: {dependency}"));
+        }
+        crate::dependencies::parse_requirement(requirement)
+            .map_err(|error| format!("invalid build dependency version requirement for {name}: {error}"))?;
     }
 
     if !valid_name(&project.build.output) {
@@ -466,9 +559,54 @@ pub fn validate(project: &Project) -> Result<(), String> {
         }
     }
 
+    for feature in &project.features.default {
+        if !valid_name(feature) {
+            return Err(format!("invalid default feature name: {feature}"));
+        }
+    }
+
+    for (field, values) in [
+        ("required tool", &project.requirements.tools),
+        ("required library", &project.requirements.libraries),
+        ("required runtime", &project.requirements.runtimes),
+    ] {
+        if values.iter().any(|value| value.trim().is_empty()) {
+            return Err(format!("{field} name cannot be empty"));
+        }
+    }
+
+    for (field, value) in [
+        ("target architecture", project.target.architecture.as_deref()),
+        ("target system", project.target.system.as_deref()),
+        ("target triple", project.target.triple.as_deref()),
+    ] {
+        if value.is_some_and(|value| value.trim().is_empty()) {
+            return Err(format!("{field} cannot be empty"));
+        }
+    }
+
     if let Some(triple) = &project.target.triple {
-        if triple.trim().is_empty() || triple.contains('/') || triple.contains('\\') {
+        if triple.contains('/') || triple.contains('\\') {
             return Err("invalid target triple".into());
+        }
+    }
+
+    if !project.artifacts.directory.is_empty()
+        && !safe_relative_path(&project.artifacts.directory)
+    {
+        return Err("artifact directory must be a safe relative path".into());
+    }
+
+    if let Some(application) = &project.application {
+        if application.bin.as_deref().is_some_and(|name| !valid_name(name)) {
+            return Err("invalid application binary name".into());
+        }
+        if application
+            .entrypoint
+            .as_deref()
+            .is_some_and(|entry| !safe_relative_path(entry))
+        {
+            return Err("application entrypoint must be a safe relative path".into());
         }
     }
 
@@ -666,4 +804,104 @@ sources {
         );
         assert!(parse(&source).is_err());
     }
+    #[test]
+    fn rejects_nested_blocks_outside_profiles() {
+        let source = VALID.replace(
+            "build {",
+            "build {\n    unexpected {\n        value = \"x\"\n    }",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_source_entries() {
+        let source = VALID.replace(
+            "rust = [\"src/**/*.rs\"]",
+            "rust = [\"src/**/*.rs\", \"src/**/*.rs\"]",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_source_entries() {
+        let source = VALID.replace(
+            "rust = [\"src/**/*.rs\"]",
+            "rust = [\"\"]",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+
+    #[test]
+    fn rejects_empty_required_build_property() {
+        let source = VALID.replace("entry = \"src/main.rs\"", "entry = \"\"");
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_optional_target_property() {
+        let source = VALID.replace(
+            "build {",
+            "target {\n    architecture = \"\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_artifact_directory() {
+        let source = VALID.replace(
+            "build {",
+            "artifacts {\n    directory = \"../outside\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_application_entrypoint() {
+        let source = VALID.replace(
+            "build {",
+            "application {\n    entrypoint = \"../outside\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+
+    #[test]
+    fn rejects_wrong_scalar_types_in_manifest_sections() {
+        let cases = [
+            VALID.replace("version = \"2026\"", "version = 2026"),
+            VALID.replace("optimization = \"release\"", "optimization = true"),
+            VALID.replace("rust = [\"src/**/*.rs\"]", "rust = \"src/**/*.rs\""),
+        ];
+        for source in cases {
+            assert!(parse(&source).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_build_kind_incompatible_with_language() {
+        let source = VALID
+            .replace("language = \"rust\"", "language = \"python\"")
+            .replace("type = \"executable\"", "type = \"static-library\"");
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_default_feature_name() {
+        let source = VALID.replace(
+            "build {",
+            "features {\n    default = [\"bad/feature\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_non_boolean_profile_debug_symbols() {
+        let source = VALID.replace(
+            "build {",
+            "profiles {\n    release {\n        optimization = \"3\"\n        debug_symbols = \"yes\"\n    }\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
 }

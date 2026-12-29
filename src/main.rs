@@ -8,6 +8,7 @@ mod odrdza;
 mod translation_ir;
 mod translations;
 mod tui;
+mod transport;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use flate2::read::GzDecoder;
@@ -212,30 +213,14 @@ fn registry_url() -> String {
         })
 }
 
-fn valid_tor_proxy(proxy: &str) -> bool {
-    proxy.starts_with("socks5h://") && proxy.len() > "socks5h://".len()
-}
-
 fn transport_tor_settings() -> Result<(bool, String), String> {
     let config = load_config()?;
-    let section = config.block("transport");
-    let enabled = section
-        .and_then(|block| block.get_bool("tor"))
-        .unwrap_or(false);
-    let proxy = env::var("RDZA_TOR_PROXY")
-        .ok()
-        .or_else(|| {
-            section
-                .and_then(|block| block.get_str("proxy"))
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "socks5h://127.0.0.1:9050".into());
-    Ok((enabled, proxy))
+    Ok(transport::tor_settings(&config))
 }
 
 fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
     if let Some(proxy) = proxy {
-        if !valid_tor_proxy(proxy) {
+        if !transport::valid_tor_proxy(proxy) {
             return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
         }
     }
@@ -291,18 +276,8 @@ fn transport_tor_command(args: &[String]) -> Result<(), String> {
 }
 
 fn client() -> Client {
-    let mut builder = Client::builder().user_agent(concat!("cola/", env!("CARGO_PKG_VERSION")));
-    if let (true, proxy) = transport_tor_settings()
-        .unwrap_or_else(|e| fail(format!("Tor transport configuration error: {e}")))
-    {
-        if !valid_tor_proxy(&proxy) {
-            fail("Tor proxy must use socks5h:// so DNS lookups also go through Tor");
-        }
-        let proxy = reqwest::Proxy::all(&proxy)
-            .unwrap_or_else(|e| fail(format!("invalid Tor SOCKS proxy: {e}")));
-        builder = builder.proxy(proxy);
-    }
-    builder.build().unwrap_or_else(|e| fail(e))
+    let config = load_config().unwrap_or_else(|e| fail(e));
+    transport::client(&config).unwrap_or_else(|e| fail(e))
 }
 fn required_str(block: &format::Block, key: &str, context: &str) -> Result<String, String> {
     block
@@ -487,7 +462,7 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
 }
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
-fn download(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn download(url: &str) -> Result<Vec<u8>, String> {
     let response = client()
         .get(url)
         .send()
@@ -514,7 +489,7 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -558,7 +533,7 @@ fn validate_archive(bytes: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
-fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
+pub(crate) fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     validate_archive(bytes)?;
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let decoder = GzDecoder::new(bytes);
@@ -645,7 +620,7 @@ fn verify_registry_index(
     Ok(())
 }
 
-fn fetch_index() -> Result<RegistryIndex, String> {
+pub(crate) fn fetch_index() -> Result<RegistryIndex, String> {
     let repositories = registry_urls();
     let mut merged = BTreeMap::<(String, String), RegistryPackage>::new();
     let mut successful = 0usize;
@@ -683,7 +658,7 @@ fn fetch_index() -> Result<RegistryIndex, String> {
     })
 }
 
-fn choose_version(
+pub(crate) fn choose_version(
     index: &RegistryIndex,
     name: &str,
     requirement: &str,
@@ -2187,10 +2162,10 @@ mod tests {
 
     #[test]
     fn tor_proxy_requires_remote_dns_socks5h() {
-        assert!(valid_tor_proxy("socks5h://127.0.0.1:9050"));
-        assert!(!valid_tor_proxy("socks5://127.0.0.1:9050"));
-        assert!(!valid_tor_proxy("http://127.0.0.1:9050"));
-        assert!(!valid_tor_proxy("socks5h://"));
+        assert!(transport::valid_tor_proxy("socks5h://127.0.0.1:9050"));
+        assert!(!transport::valid_tor_proxy("socks5://127.0.0.1:9050"));
+        assert!(!transport::valid_tor_proxy("http://127.0.0.1:9050"));
+        assert!(!transport::valid_tor_proxy("socks5h://"));
     }
     #[test]
     fn package_names_are_restricted() {

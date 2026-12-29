@@ -13,6 +13,7 @@ mod language;
 mod manifest;
 #[path = "odrdza/planner/mod.rs"]
 mod planner;
+mod registry;
 mod translation;
 use std::{
     collections::BTreeSet,

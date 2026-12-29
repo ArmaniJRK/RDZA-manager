@@ -23,11 +23,8 @@ pub fn compile_script(
     host: &Target,
     dependencies: &[HostDependency],
     dependency_dirs: &[PathBuf],
+    edition: &str,
 ) -> Result<(), String> {
-    if !rustc.is_file() {
-        return Err(format!("Rust compiler does not exist: {}", rustc.display()));
-    }
-
     if !source.is_file() {
         return Err(format!("build script does not exist: {}", source.display()));
     }
@@ -49,7 +46,7 @@ pub fn compile_script(
         .arg("--crate-type")
         .arg("bin")
         .arg("--edition")
-        .arg("2021")
+        .arg(edition)
         .arg("--target")
         .arg(&host.triple)
         .arg(source)

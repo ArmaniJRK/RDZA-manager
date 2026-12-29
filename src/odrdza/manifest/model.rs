@@ -5,6 +5,8 @@ pub struct Project {
     pub project: ProjectInfo,
     pub target: TargetConfig,
     pub build: BuildConfig,
+    pub build_script: Option<BuildScriptConfig>,
+    pub build_dependencies: BuildDependencies,
     pub sources: Sources,
     pub dependencies: Dependencies,
     pub features: Features,
@@ -29,6 +31,17 @@ pub struct TargetConfig {
     pub architecture: Option<String>,
     pub system: Option<String>,
     pub triple: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BuildScriptConfig {
+    pub entry: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BuildDependencies {
+    pub registry: Vec<String>,
+    pub local: Vec<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -47,6 +47,17 @@ fn apply_optimization(command: &mut Command, optimization: &str) {
     command.arg("-C").arg(format!("opt-level={level}"));
 }
 
+fn apply_build_script(command: &mut Command, output: Option<&super::super::build_script::BuildScriptOutput>) {
+    let Some(output) = output else { return; };
+    for (name, value) in &output.rustc_env { command.env(name, value); }
+    for cfg in &output.rustc_cfg { command.arg("--cfg").arg(cfg); }
+    for path in &output.link_search { command.arg("-L").arg(path); }
+    for library in &output.link_lib { command.arg("-l").arg(library); }
+    for argument in &output.link_args {
+        command.arg("-C").arg(format!("link-arg={argument}"));
+    }
+}
+
 pub fn compile_c(
     source: &Path,
     output: &Path,
@@ -83,6 +94,7 @@ pub fn compile_rust_executable(
     optimization: &str,
     dependencies: &[RustDependency],
     library_paths: &[PathBuf],
+    build_script: Option<&super::super::build_script::BuildScriptOutput>,
 ) -> Result<(), String> {
     if !entry.is_file() {
         return Err(format!(
@@ -113,6 +125,7 @@ pub fn compile_rust_executable(
         .arg(output);
 
     apply_optimization(&mut command, optimization);
+    apply_build_script(&mut command, build_script);
     for path in library_paths {
         command.arg("-L").arg(path);
     }
@@ -149,6 +162,7 @@ pub fn compile_rust_static_library(
     optimization: &str,
     dependencies: &[RustDependency],
     library_paths: &[PathBuf],
+    build_script: Option<&super::super::build_script::BuildScriptOutput>,
 ) -> Result<(), String> {
     if !entry.is_file() {
         return Err(format!(
@@ -171,6 +185,7 @@ pub fn compile_rust_static_library(
         .arg(output);
 
     apply_optimization(&mut command, optimization);
+    apply_build_script(&mut command, build_script);
     for path in library_paths {
         command.arg("-L").arg(path);
     }
@@ -241,6 +256,7 @@ pub fn compile_rust_rlib(
     optimization: &str,
     dependencies: &[RustDependency],
     library_paths: &[PathBuf],
+    build_script: Option<&super::super::build_script::BuildScriptOutput>,
 ) -> Result<(), String> {
     if !entry.is_file() {
         return Err(format!(
@@ -275,6 +291,7 @@ pub fn compile_rust_rlib(
         .arg(output);
 
     apply_optimization(&mut command, optimization);
+    apply_build_script(&mut command, build_script);
 
     for path in library_paths {
         command.arg("-L").arg(path);
@@ -295,4 +312,43 @@ pub fn compile_rust_rlib(
     }
 
     execute(command, "native Rust rlib build")
+}
+
+
+/// Builds a procedural macro for the HOST compiler, never for the target triple.
+pub fn compile_rust_proc_macro_host(
+    entry: &Path,
+    output: &Path,
+    crate_name: &str,
+    tools: &Toolchain,
+    edition: &str,
+    optimization: &str,
+    dependencies: &[RustDependency],
+    library_paths: &[PathBuf],
+    build_script: Option<&super::super::build_script::BuildScriptOutput>,
+) -> Result<(), String> {
+    if !entry.is_file() {
+        return Err(format!("Rust proc-macro entry does not exist: {}", entry.display()));
+    }
+    if !crate_name.chars().next().map(|c| c == '_' || c.is_ascii_alphabetic()).unwrap_or(false)
+        || !crate_name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    {
+        return Err(format!("invalid Rust crate name: {crate_name}"));
+    }
+    prepare_output(output)?;
+    let mut command = Command::new(&tools.rustc);
+    command.arg("--crate-type=proc-macro")
+        .arg("--crate-name").arg(crate_name)
+        .arg("--edition").arg(edition)
+        .arg(entry).arg("-o").arg(output);
+    apply_optimization(&mut command, optimization);
+    apply_build_script(&mut command, build_script);
+    for path in library_paths { command.arg("-L").arg(path); }
+    for dependency in dependencies {
+        if !dependency.library_path.is_file() {
+            return Err(format!("Rust proc-macro dependency library does not exist: {}", dependency.library_path.display()));
+        }
+        command.arg("--extern").arg(format!("{}={}", dependency.crate_name, dependency.library_path.display()));
+    }
+    execute(command, "native host Rust proc-macro build")
 }

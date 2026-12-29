@@ -158,8 +158,15 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                 column += 1;
             }
 
+            let number: String = chars[start..i].iter().collect();
+            if number.parse::<f64>().is_err() {
+                return Err(format!(
+                    "invalid numeric literal '{number}' at line {start_line}, column {start_column}"
+                ));
+            }
+
             tokens.push(Token {
-                kind: TokenKind::Number(chars[start..i].iter().collect()),
+                kind: TokenKind::Number(number),
                 line: start_line,
                 column: start_column,
             });
@@ -249,4 +256,15 @@ mod tests {
     fn rejects_unknown_escape() {
         assert!(tokenize(r#"name = "\q""#).is_err());
     }
+
+    #[test]
+    fn rejects_malformed_numeric_literal() {
+        assert!(tokenize("value = 1.2.3").is_err());
+    }
+
+    #[test]
+    fn accepts_integer_and_decimal_literals() {
+        assert!(tokenize("integer = -12\ndecimal = 3.14").is_ok());
+    }
+
 }
