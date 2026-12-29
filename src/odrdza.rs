@@ -4,6 +4,7 @@
 mod backend;
 mod build_script;
 mod dependencies;
+mod registry;
 #[path = "odrdza/executor.rs"]
 mod executor;
 mod ir;
