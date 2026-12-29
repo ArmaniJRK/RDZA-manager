@@ -267,6 +267,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
             optimization,
             &project.project.name,
             &project.project.version,
+            &target,
         )?;
         for warning in &output.warnings {
             eprintln!("[OdRdza] build.rs warning: {warning}");
