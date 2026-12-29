@@ -566,4 +566,60 @@ sources {
     }
 
 
+
+    #[test]
+    fn planner_resolves_three_level_dependency_chain_in_build_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for package in ["src", "libs/math/src", "libs/math/core/src"] {
+            std::fs::create_dir_all(root.join(package)).unwrap();
+        }
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("libs/math/src/lib.rs"), "pub fn math() {}").unwrap();
+        std::fs::write(root.join("libs/math/core/src/lib.rs"), "pub fn core() {}").unwrap();
+
+        let manifest = |name: &str, entry: &str, local: &str| format!(r#"
+project {{
+    name = "{name}"
+    version = "2026"
+    language = "rust"
+    edition = "2021"
+}}
+build {{
+    type = "{kind}"
+    entry = "{entry}"
+    output = "{name}"
+}}
+sources {{
+    rust = ["src/**/*.rs"]
+}}
+{local}
+"#, kind = if name == "root-app" { "executable" } else { "library" });
+
+        std::fs::write(root.join("Project.rdza"), manifest(
+            "root-app", "src/main.rs",
+            r#"dependencies {\n    local = ["libs/math"]\n}"#,
+        )).unwrap();
+        std::fs::write(root.join("libs/math/Project.rdza"), manifest(
+            "math", "src/lib.rs",
+            r#"dependencies {\n    local = ["core"]\n}"#,
+        )).unwrap();
+        std::fs::write(root.join("libs/math/core/Project.rdza"), manifest(
+            "core", "src/lib.rs", "",
+        )).unwrap();
+
+        let project = manifest::parse_file(&root.join("Project.rdza")).unwrap();
+        let plan = create(root, &project).unwrap();
+        let graph = plan.local_dependencies.unwrap();
+
+        assert_eq!(graph.packages.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+                   vec!["core", "math"]);
+        assert_eq!(graph.packages[1].dependencies, vec![
+            root.join("libs/core/Project.rdza").canonicalize().unwrap()
+        ]);
+        assert_eq!(graph.root_dependencies, vec![
+            root.join("libs/math/Project.rdza").canonicalize().unwrap()
+        ]);
+    }
+
 }
