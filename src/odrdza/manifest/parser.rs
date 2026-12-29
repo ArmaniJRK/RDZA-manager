@@ -45,6 +45,20 @@ fn check_blocks(document: &Document) -> Result<(), String> {
                 block.name, block.line
             ));
         }
+
+        if block.name != "profiles" && !block.children.is_empty() {
+            return Err(format!(
+                "nested blocks are not supported inside '{}' (line {})",
+                block.name, block.line
+            ));
+        }
+
+        if block.name == "profiles" && block.children.is_empty() && !block.assignments.is_empty() {
+            return Err(format!(
+                "profiles block accepts named child blocks only (line {})",
+                block.line
+            ));
+        }
     }
 
     Ok(())
@@ -112,8 +126,8 @@ fn string_or_default(block: &Block, key: &str, default: &str) -> Result<String, 
 }
 
 fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
-    match value(block, key) {
-        None => Ok(Vec::new()),
+    let values = match value(block, key) {
+        None => return Ok(Vec::new()),
         Some(Value::List(values)) => values
             .iter()
             .map(|value| match value {
@@ -123,9 +137,21 @@ fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
                     block.name, key
                 )),
             })
-            .collect(),
-        Some(_) => Err(format!("property '{}.{}' must be a list", block.name, key)),
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => return Err(format!("property '{}.{}' must be a list", block.name, key)),
+    };
+
+    let mut seen = std::collections::BTreeSet::new();
+    for item in &values {
+        if item.trim().is_empty() {
+            return Err(format!("empty item in '{}.{}' is not allowed", block.name, key));
+        }
+        if !seen.insert(item) {
+            return Err(format!("duplicate item '{}' in '{}.{}'", item, block.name, key));
+        }
     }
+
+    Ok(values)
 }
 
 fn read_package(block: Option<&Block>) -> Result<PackageMetadata, String> {
@@ -666,4 +692,31 @@ sources {
         );
         assert!(parse(&source).is_err());
     }
+    #[test]
+    fn rejects_nested_blocks_outside_profiles() {
+        let source = VALID.replace(
+            "build {",
+            "build {\n    unexpected {\n        value = \"x\"\n    }",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_source_entries() {
+        let source = VALID.replace(
+            "rust = [\"src/**/*.rs\"]",
+            "rust = [\"src/**/*.rs\", \"src/**/*.rs\"]",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_source_entries() {
+        let source = VALID.replace(
+            "rust = [\"src/**/*.rs\"]",
+            "rust = [\"\"]",
+        );
+        assert!(parse(&source).is_err());
+    }
+
 }
