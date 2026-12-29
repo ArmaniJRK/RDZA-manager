@@ -17,10 +17,14 @@ fn temp_file(extension: &str) -> PathBuf {
 }
 
 fn run_cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_mlotek"))
-        .args(args)
-        .output()
-        .expect("Nie udało się uruchomić Młotka")
+    Command::new(
+        std::env::var_os("MLOTEK_BIN")
+            .map(PathBuf::from)
+            .expect("Brak zmiennej MLOTEK_BIN"),
+    )
+    .args(args)
+    .output()
+    .expect("Nie udało się uruchomić Młotka")
 }
 
 const VALID_CONFIG: &str = r#"

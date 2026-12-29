@@ -1,0 +1,574 @@
+use std::collections::BTreeMap;
+use std::path::{Component, Path};
+
+use super::model::*;
+use super::syntax::{self, Assignment, Block, Document, Value};
+use crate::odrdza::language::LanguageId;
+
+fn find_block<'a>(document: &'a Document, name: &str) -> Result<Option<&'a Block>, String> {
+    let mut found = None;
+
+    for block in &document.blocks {
+        if block.name == name {
+            if found.is_some() {
+                return Err(format!(
+                    "duplicate RDZA block '{name}' at line {}",
+                    block.line
+                ));
+            }
+            found = Some(block);
+        }
+    }
+
+    Ok(found)
+}
+
+fn check_blocks(document: &Document) -> Result<(), String> {
+    const ALLOWED: &[&str] = &[
+        "project",
+        "target",
+        "build",
+        "sources",
+        "dependencies",
+        "features",
+        "profiles",
+        "artifacts",
+    ];
+
+    for block in &document.blocks {
+        if !ALLOWED.contains(&block.name.as_str()) {
+            return Err(format!(
+                "unknown RDZA block '{}' at line {}",
+                block.name, block.line
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn check_keys(block: &Block, allowed: &[&str]) -> Result<(), String> {
+    let mut seen = Vec::new();
+
+    for assignment in &block.assignments {
+        if !allowed.contains(&assignment.key.as_str()) {
+            return Err(format!(
+                "unknown property '{}' in block '{}' at line {}",
+                assignment.key, block.name, assignment.line
+            ));
+        }
+
+        if seen.contains(&assignment.key.as_str()) {
+            return Err(format!(
+                "duplicate property '{}' in block '{}' at line {}",
+                assignment.key, block.name, assignment.line
+            ));
+        }
+
+        seen.push(assignment.key.as_str());
+    }
+
+    Ok(())
+}
+
+fn value<'a>(block: &'a Block, key: &str) -> Option<&'a Value> {
+    block
+        .assignments
+        .iter()
+        .find(|assignment| assignment.key == key)
+        .map(|assignment| &assignment.value)
+}
+
+fn required_string(block: &Block, key: &str) -> Result<String, String> {
+    match value(block, key) {
+        Some(Value::String(value)) => Ok(value.clone()),
+        Some(_) => Err(format!(
+            "property '{}' in block '{}' must be a quoted string",
+            key, block.name
+        )),
+        None => Err(format!(
+            "missing required property '{}' in block '{}'",
+            key, block.name
+        )),
+    }
+}
+
+fn optional_string(block: &Block, key: &str) -> Result<Option<String>, String> {
+    match value(block, key) {
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(format!(
+            "property '{}' in block '{}' must be a quoted string",
+            key, block.name
+        )),
+        None => Ok(None),
+    }
+}
+
+fn string_or_default(block: &Block, key: &str, default: &str) -> Result<String, String> {
+    Ok(optional_string(block, key)?.unwrap_or_else(|| default.to_owned()))
+}
+
+fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
+    match value(block, key) {
+        None => Ok(Vec::new()),
+        Some(Value::List(values)) => values
+            .iter()
+            .map(|value| match value {
+                Value::String(value) => Ok(value.clone()),
+                _ => Err(format!(
+                    "every item in '{}.{}' must be a quoted string",
+                    block.name, key
+                )),
+            })
+            .collect(),
+        Some(_) => Err(format!("property '{}.{}' must be a list", block.name, key)),
+    }
+}
+
+fn read_project(block: &Block) -> Result<ProjectInfo, String> {
+    check_keys(
+        block,
+        &["name", "version", "language", "edition", "minimum_compiler"],
+    )?;
+
+    Ok(ProjectInfo {
+        name: required_string(block, "name")?,
+        version: required_string(block, "version")?,
+        language: required_string(block, "language")?,
+        edition: optional_string(block, "edition")?,
+        minimum_compiler: optional_string(block, "minimum_compiler")?,
+    })
+}
+
+fn read_target(block: Option<&Block>) -> Result<TargetConfig, String> {
+    let Some(block) = block else {
+        return Ok(TargetConfig::default());
+    };
+
+    check_keys(block, &["architecture", "system", "triple"])?;
+
+    Ok(TargetConfig {
+        architecture: optional_string(block, "architecture")?,
+        system: optional_string(block, "system")?,
+        triple: optional_string(block, "triple")?,
+    })
+}
+
+fn read_build(block: &Block) -> Result<BuildConfig, String> {
+    check_keys(block, &["type", "mode", "entry", "output", "optimization"])?;
+
+    Ok(BuildConfig {
+        kind: required_string(block, "type")?,
+        mode: string_or_default(block, "mode", "native")?,
+        entry: required_string(block, "entry")?,
+        output: required_string(block, "output")?,
+        optimization: string_or_default(block, "optimization", "")?,
+    })
+}
+
+fn read_sources(block: Option<&Block>) -> Result<Sources, String> {
+    let Some(block) = block else {
+        return Ok(Sources::default());
+    };
+
+    check_keys(block, &["rust", "c", "python", "node", "kotlin", "headers"])?;
+
+    Ok(Sources {
+        rust: string_list(block, "rust")?,
+        c: string_list(block, "c")?,
+        python: string_list(block, "python")?,
+        node: string_list(block, "node")?,
+        kotlin: string_list(block, "kotlin")?,
+        headers: string_list(block, "headers")?,
+    })
+}
+
+fn read_dependencies(block: Option<&Block>) -> Result<Dependencies, String> {
+    let Some(block) = block else {
+        return Ok(Dependencies::default());
+    };
+
+    check_keys(block, &["registry", "local", "system"])?;
+
+    Ok(Dependencies {
+        registry: string_list(block, "registry")?,
+        local: string_list(block, "local")?,
+        system: string_list(block, "system")?,
+    })
+}
+
+fn read_features(block: Option<&Block>) -> Result<Features, String> {
+    let Some(block) = block else {
+        return Ok(Features::default());
+    };
+
+    check_keys(block, &["default"])?;
+
+    Ok(Features {
+        default: string_list(block, "default")?,
+    })
+}
+
+fn read_artifacts(block: Option<&Block>) -> Result<Artifacts, String> {
+    let Some(block) = block else {
+        return Ok(Artifacts::default());
+    };
+
+    check_keys(block, &["directory"])?;
+
+    Ok(Artifacts {
+        directory: string_or_default(block, "directory", "")?,
+    })
+}
+
+fn read_profiles(block: Option<&Block>) -> Result<BTreeMap<String, Profile>, String> {
+    if let Some(block) = block {
+        if !block.assignments.is_empty() {
+            return Err(
+                "profile definitions require nested RDZA blocks; this syntax is not implemented yet"
+                    .into(),
+            );
+        }
+    }
+
+    Ok(BTreeMap::new())
+}
+
+fn from_document(document: Document) -> Result<Project, String> {
+    check_blocks(&document)?;
+
+    let project_block =
+        find_block(&document, "project")?.ok_or("missing required RDZA block 'project'")?;
+    let build_block =
+        find_block(&document, "build")?.ok_or("missing required RDZA block 'build'")?;
+
+    let project = Project {
+        project: read_project(project_block)?,
+        target: read_target(find_block(&document, "target")?)?,
+        build: read_build(build_block)?,
+        sources: read_sources(find_block(&document, "sources")?)?,
+        dependencies: read_dependencies(find_block(&document, "dependencies")?)?,
+        features: read_features(find_block(&document, "features")?)?,
+        profiles: read_profiles(find_block(&document, "profiles")?)?,
+        artifacts: read_artifacts(find_block(&document, "artifacts")?)?,
+    };
+
+    validate(&project)?;
+    Ok(project)
+}
+
+pub fn parse(source: &str) -> Result<Project, String> {
+    let document =
+        syntax::parse(source).map_err(|error| format!("invalid RDZA manifest: {error}"))?;
+
+    from_document(document)
+}
+
+pub fn parse_file(path: &Path) -> Result<Project, String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+
+    parse(&source)
+}
+
+fn valid_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+fn safe_relative_path(value: &str) -> bool {
+    let path = Path::new(value);
+
+    !value.trim().is_empty()
+        && !path.is_absolute()
+        && path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+}
+
+pub fn validate(project: &Project) -> Result<(), String> {
+    if !valid_name(&project.project.name) {
+        return Err("invalid project name".into());
+    }
+
+    if project.project.version.trim().is_empty() {
+        return Err("project version cannot be empty".into());
+    }
+
+    if LanguageId::from_name(&project.project.language).is_none() {
+        return Err(format!(
+            "unsupported project language '{}'",
+            project.project.language
+        ));
+    }
+
+    if !matches!(
+        project.build.kind.as_str(),
+        "executable" | "library" | "static-library"
+    ) {
+        return Err(format!("unsupported build type '{}'", project.build.kind));
+    }
+
+    if !matches!(project.build.mode.as_str(), "native" | "rust-translation") {
+        return Err(format!("unsupported build mode: {}", project.build.mode));
+    }
+
+    if !safe_relative_path(&project.build.entry) {
+        return Err("build entry must be a safe relative path".into());
+    }
+
+    if !valid_name(&project.build.output) {
+        return Err("invalid build output name".into());
+    }
+
+    if !project.build.optimization.is_empty()
+        && !matches!(
+            project.build.optimization.as_str(),
+            "0" | "1" | "2" | "3" | "s" | "z" | "debug" | "release"
+        )
+    {
+        return Err("unsupported optimization level".into());
+    }
+
+    for pattern in project
+        .sources
+        .rust
+        .iter()
+        .chain(project.sources.c.iter())
+        .chain(project.sources.python.iter())
+        .chain(project.sources.node.iter())
+        .chain(project.sources.kotlin.iter())
+        .chain(project.sources.headers.iter())
+    {
+        if !safe_relative_path(pattern) {
+            return Err(format!("unsafe source path or pattern: {pattern}"));
+        }
+    }
+
+    for dependency in &project.dependencies.registry {
+        let Some((name, requirement)) = dependency.split_once("@") else {
+            return Err(format!("invalid registry dependency: {dependency}"));
+        };
+        if !valid_name(name) || requirement.trim().is_empty() {
+            return Err(format!("invalid registry dependency: {dependency}"));
+        }
+        crate::dependencies::parse_requirement(requirement)
+            .map_err(|error| format!("invalid version requirement for {name}: {error}"))?;
+    }
+
+    for dependency in &project.dependencies.local {
+        if !safe_relative_path(dependency) {
+            return Err(format!("unsafe local dependency path: {dependency}"));
+        }
+    }
+
+    for dependency in &project.dependencies.system {
+        if !valid_name(dependency) {
+            return Err(format!("invalid system dependency name: {dependency}"));
+        }
+    }
+
+    if let Some(triple) = &project.target.triple {
+        if triple.trim().is_empty() || triple.contains('/') || triple.contains('\\') {
+            return Err("invalid target triple".into());
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALID: &str = r#"
+project {
+    name = "cola"
+    version = "2026"
+    language = "rust"
+    edition = "2021"
+}
+
+build {
+    type = "executable"
+    entry = "src/main.rs"
+    output = "cola"
+    optimization = "release"
+}
+
+sources {
+    rust = ["src/**/*.rs"]
+    c = ["native/**/*.c"]
+    headers = ["native/**/*.h"]
+}
+"#;
+
+    #[test]
+    fn parses_valid_manifest() {
+        let project = parse(VALID).unwrap();
+        assert_eq!(project.project.name, "cola");
+        assert_eq!(project.project.version, "2026");
+        assert_eq!(project.build.output, "cola");
+        assert_eq!(project.sources.rust.len(), 1);
+    }
+
+    #[test]
+    fn parses_sources_for_all_registered_languages() {
+        let source = VALID.replace(
+            "headers = [",
+            "python = [\"python/**/*.py\"]\nnode = [\"js/**/*.js\"]\nkotlin = [\"kotlin/**/*.kt\"]\nheaders = [",
+        );
+
+        let project = parse(&source).unwrap();
+        assert_eq!(project.sources.python.len(), 1);
+        assert_eq!(project.sources.node.len(), 1);
+        assert_eq!(project.sources.kotlin.len(), 1);
+    }
+
+    #[test]
+    fn accepts_all_registered_project_languages() {
+        for language in ["c", "rust", "python", "node", "kotlin"] {
+            let source =
+                VALID.replace("language = \"rust\"", &format!("language = \"{language}\""));
+
+            assert!(
+                parse(&source).is_ok(),
+                "language should be accepted: {language}"
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_build_mode_to_native() {
+        let project = parse(VALID).unwrap();
+        assert_eq!(project.build.mode, "native");
+    }
+
+    #[test]
+    fn accepts_rust_translation_mode() {
+        let source = VALID.replace(
+            "type = \"executable\"",
+            "type = \"executable\"\n    mode = \"rust-translation\"",
+        );
+
+        let project = parse(&source).unwrap();
+        assert_eq!(project.build.mode, "rust-translation");
+    }
+
+    #[test]
+    fn rejects_unknown_build_mode() {
+        let source = VALID.replace(
+            "type = \"executable\"",
+            "type = \"executable\"\n    mode = \"unknown\"",
+        );
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_project_language() {
+        let source = VALID.replace("language = \"rust\"", "language = \"unknown\"");
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_build_type() {
+        let source = VALID.replace("type = \"executable\"", "type = \"unknown\"");
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_parent_directory_entry() {
+        let source = VALID.replace("src/main.rs", "../outside.rs");
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_project_name() {
+        let source = VALID.replace("name = \"cola\"", "name = \"\"");
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_output_name() {
+        let source = VALID.replace("output = \"cola\"", "output = \"../cola\"");
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_properties() {
+        let source = VALID.replace(
+            "version = \"2026\"",
+            "version = \"2026\"\n    version = \"2027\"",
+        );
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_properties() {
+        let source = VALID.replace(
+            "version = \"2026\"",
+            "version = \"2026\"\n    unknown = \"value\"",
+        );
+
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_blocks() {
+        let source = format!("{VALID}\nproject {{\n    name = \"other\"\n}}\n");
+        assert!(parse(&source).is_err());
+    }
+    #[test]
+    fn accepts_valid_registry_dependency() {
+        let source = VALID.replace(
+            "build {",
+            "dependencies {\n    registry = [\"serde@^1.0\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_registry_version() {
+        let source = VALID.replace(
+            "build {",
+            "dependencies {\n    registry = [\"serde@invalid\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_registry_dependency_without_version() {
+        let source = VALID.replace(
+            "build {",
+            "dependencies {\n    registry = [\"serde\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_local_dependency() {
+        let source = VALID.replace(
+            "build {",
+            "dependencies {\n    local = [\"../outside\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_system_dependency_name() {
+        let source = VALID.replace(
+            "build {",
+            "dependencies {\n    system = [\"openssl/lib\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+}

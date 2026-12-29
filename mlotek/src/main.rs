@@ -3,13 +3,15 @@ use std::process::ExitCode;
 
 use mlotek_core::config::{load_config, LoadError};
 use mlotek_core::planner::BuildPlanReport;
+use mlotek_core::runner;
 
 fn print_help() {
-    println!("Młotek — Native Rust Build Engine");
+    println!("Mlotek — Native Rust Build Engine");
     println!();
     println!("Użycie:");
     println!("  mlotek check <plik.rdza>  Sprawdza konfigurację");
     println!("  mlotek plan <plik.rdza>   Wyświetla plan budowania");
+    println!("  mlotek build <plik.rdza>  Buduje projekt");
     println!("  mlotek version            Wyświetla wersję");
     println!("  mlotek help               Wyświetla pomoc");
 }
@@ -70,6 +72,15 @@ fn run() -> Result<(), String> {
             }
         }
 
+        "build" => {
+            let path = get_config_path(&mut args, "build")?;
+            println!("Uruchamianie budowania: {}", path);
+
+            let config = load_config(&path)
+                .map_err(|e| format!("Błąd konfiguracji:\n{}", format_load_error(e)))?;
+
+            runner::build(&path, &config)?;
+        }
         "plan" => {
             let path = get_config_path(&mut args, "plan")?;
 
@@ -94,7 +105,7 @@ fn run() -> Result<(), String> {
                 return Err("Za dużo argumentów dla polecenia version".to_string());
             }
 
-            println!("Młotek build engine {}", mlotek_core::ENGINE_VERSION);
+            println!("Mlotek build engine {}", mlotek_core::ENGINE_VERSION);
         }
 
         "help" | "--help" | "-h" => {

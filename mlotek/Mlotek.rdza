@@ -1,4 +1,4 @@
-# Natywna konfiguracja silnika Młotek
+# Natywna konfiguracja silnika Mlotek
 
 project {
     name = "Mlotek"
@@ -9,6 +9,7 @@ project {
 build {
     target = "native"
     profile = "debug"
+    backend = "native"
 }
 
 android {

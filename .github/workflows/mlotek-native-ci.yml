@@ -1,0 +1,54 @@
+name: Mlotek Native Rust CI
+
+"on":
+  push:
+    paths:
+      - "mlotek/**"
+      - ".github/workflows/mlotek-native-ci.yml"
+  pull_request:
+    paths:
+      - "mlotek/**"
+      - ".github/workflows/mlotek-native-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlotek-native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    name: Native Mlotek bootstrap, build and tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check bootstrap formatting
+        run: rustfmt --edition 2021 --check mlotek/bootstrap.rs
+
+      - name: Compile native bootstrap
+        run: |
+          mkdir -p "$HOME/.mlotek"
+          rustc --edition=2021 mlotek/bootstrap.rs \
+            -o "$HOME/.mlotek/mlotek-bootstrap"
+
+      - name: Build Mlotek and run all tests without Cargo
+        run: |
+          "$HOME/.mlotek/mlotek-bootstrap"
+
+      - name: Verify Mlotek CLI
+        run: |
+          CLI="$HOME/.mlotek/bootstrap/mlotek"
+          "$CLI" version
+          "$CLI" help
+          "$CLI" check mlotek/Mlotek.rdza
+          "$CLI" plan mlotek/Mlotek.rdza

@@ -3,3 +3,9 @@
 
 # ZLOM build artifacts
 /zlom/**/target/
+
+# Mlotek native build artifacts
+/mlotek/build/
+
+# Local Mlotek runner backup
+/mlotek/src/runner/mod.rs.bak

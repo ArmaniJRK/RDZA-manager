@@ -1,6 +1,8 @@
 mod audit;
 mod build;
+mod config;
 mod crypto;
+mod dependencies;
 mod i18n;
 mod odrdza;
 mod translation_ir;
@@ -8,15 +10,12 @@ mod translations;
 mod tui;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
-    io::{self, Read},
+    env, fs, io,
     path::{Component, Path, PathBuf},
     process::{self, Command},
     time::{SystemTime, UNIX_EPOCH},
@@ -121,10 +120,7 @@ fn fail(message: impl std::fmt::Display) -> ! {
     process::exit(1);
 }
 fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    dependencies::valid_name(s)
 }
 fn root() -> PathBuf {
     env::var_os("RDZA_HOME")
@@ -331,7 +327,7 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
         if !valid_name(dependency) {
             return Err(format!("invalid dependency name: {dependency}"));
         }
-        VersionReq::parse(requirement)
+        dependencies::parse_requirement(requirement)
             .map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
     }
     if m.package.kind == "application" {
@@ -417,41 +413,6 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     rows.sort();
     Ok(rows)
 }
-const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
-
-fn download(url: &str) -> Result<Vec<u8>, String> {
-    let response = client()
-        .get(url)
-        .send()
-        .map_err(|e| format!("download {url}: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("HTTP error for {url}: {e}"))?;
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_DOWNLOAD_BYTES)
-    {
-        return Err(format!(
-            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
-        ));
-    }
-    let mut bytes = Vec::new();
-    response
-        .take(MAX_DOWNLOAD_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
-        return Err(format!(
-            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
-        ));
-    }
-    Ok(bytes)
-}
-fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 fn temp_dir(label: &str) -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -462,60 +423,11 @@ fn temp_dir(label: &str) -> PathBuf {
         .join(format!("{label}-{}-{nonce}", process::id()))
 }
 fn validate_archive(bytes: &[u8]) -> Result<(), String> {
-    let decoder = GzDecoder::new(bytes);
-    let mut archive = tar::Archive::new(decoder);
-    let entries = archive
-        .entries()
-        .map_err(|e| format!("invalid package archive: {e}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("invalid package archive entry: {e}"))?;
-        let path = entry
-            .path()
-            .map_err(|e| format!("invalid archive path: {e}"))?;
-        if path.components().any(|part| {
-            matches!(
-                part,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        }) {
-            return Err(format!(
-                "archive path escapes package directory: {}",
-                path.display()
-            ));
-        }
-        let kind = entry.header().entry_type();
-        if kind.is_symlink() || kind.is_hard_link() {
-            return Err(format!("archive links are not allowed: {}", path.display()));
-        }
-    }
-    Ok(())
+    dependencies::archive::validate_archive(bytes)
 }
+
 fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
-    validate_archive(bytes)?;
-    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    let decoder = GzDecoder::new(bytes);
-    let mut archive = tar::Archive::new(decoder);
-    archive
-        .unpack(dest)
-        .map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
-    // Registry archives may have a single top-level directory.
-    let entries: Vec<_> = fs::read_dir(dest)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-        .collect();
-    if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
-        let nested = entries[0].path();
-        let children: Vec<_> = fs::read_dir(&nested)
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .collect();
-        for child in children {
-            let target = dest.join(child.file_name());
-            fs::rename(child.path(), target).map_err(|e| e.to_string())?;
-        }
-        fs::remove_dir(nested).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    dependencies::archive::unpack_archive(bytes, dest)
 }
 fn require_registry_signatures() -> bool {
     if env::var("RDZA_REQUIRE_SIGNATURES")
@@ -592,7 +504,7 @@ fn fetch_index() -> Result<RegistryIndex, String> {
     let mut successful = 0usize;
     let mut errors = Vec::new();
     for (name, url) in repositories {
-        let result = download(&url).and_then(|bytes| {
+        let result = dependencies::download(&client(), &url).and_then(|bytes| {
             let wire: RegistryIndexWire = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("invalid registry index JSON: {e}"))?;
             verify_registry_index(&bytes, &wire, &name)?;
@@ -629,22 +541,9 @@ fn choose_version(
     name: &str,
     requirement: &str,
 ) -> Result<RegistryPackage, String> {
-    let req = VersionReq::parse(requirement)
-        .map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
-    index
-        .packages
-        .iter()
-        .filter(|p| p.name == name)
-        .filter_map(|p| {
-            Version::parse(&p.version)
-                .ok()
-                .filter(|v| req.matches(v))
-                .map(|v| (v, p))
-        })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, p)| p.clone())
-        .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
+    dependencies::choose_version(index, name, requirement)
 }
+
 fn executable_on_path(name: &str) -> bool {
     let candidate = Path::new(name);
     if candidate.components().count() > 1 {
@@ -715,9 +614,9 @@ fn preflight_release(
     if !visiting.insert(identity.clone()) {
         return Err(format!("dependency cycle detected at {identity}"));
     }
-    let bytes = download(&release.url)?;
+    let bytes = dependencies::download(&client(), &release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || sha256(&bytes) != expected {
+    if expected.len() != 64 || dependencies::sha256(&bytes) != expected {
         return Err(format!("SHA-256 verification failed for {identity}"));
     }
     let temp = temp_dir("rdza-preflight");
@@ -766,8 +665,10 @@ fn resolve_release_graph(
     let (manifest, temp) = if installed_path.exists() {
         (read_manifest(&installed_path)?, None)
     } else {
-        let bytes = download(&release.url)?;
-        if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
+        let bytes = dependencies::download(&client(), &release.url)?;
+        if release.sha256.len() != 64
+            || dependencies::sha256(&bytes) != release.sha256.to_ascii_lowercase()
+        {
             return Err(format!("SHA-256 verification failed for {identity}"));
         }
         let temp = temp_dir("rdza-lock-resolve");
@@ -1043,9 +944,9 @@ fn install_registry_release(
     if dest.exists() {
         return Ok(());
     }
-    let bytes = download(&release.url)?;
+    let bytes = dependencies::download(&client(), &release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || sha256(&bytes) != expected {
+    if expected.len() != 64 || dependencies::sha256(&bytes) != expected {
         return Err(format!(
             "SHA-256 verification failed for {} {}",
             release.name, release.version
@@ -1167,8 +1068,10 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     }
     let index = fetch_index()?;
     let release = choose_version(&index, name, requirement)?;
-    let bytes = download(&release.url)?;
-    if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
+    let bytes = dependencies::download(&client(), &release.url)?;
+    if release.sha256.len() != 64
+        || dependencies::sha256(&bytes) != release.sha256.to_ascii_lowercase()
+    {
         return Err(format!(
             "SHA-256 verification failed for {name} {}",
             release.version
@@ -1507,7 +1410,7 @@ fn check_installed_packages() -> Result<(), String> {
     for (name, version, _, _) in &rows {
         let manifest = read_manifest(&package_dir(name, version))?;
         for (dependency, requirement) in &manifest.dependencies {
-            let req = VersionReq::parse(requirement)
+            let req = dependencies::parse_requirement(requirement)
                 .map_err(|e| format!("invalid dependency requirement {dependency}: {e}"))?;
             let satisfied = versions
                 .get(dependency)
@@ -1645,7 +1548,7 @@ fn check_reverse_dependencies(name: &str) -> Result<(), String> {
         }
         let manifest = read_manifest(&package_dir(owner, version))?;
         if let Some(requirement) = manifest.dependencies.get(name) {
-            let req = VersionReq::parse(requirement).map_err(|e| e.to_string())?;
+            let req = dependencies::parse_requirement(requirement).map_err(|e| e.to_string())?;
             if rows
                 .iter()
                 .filter(|(n, _, _, _)| n == name)
@@ -2244,7 +2147,7 @@ mod tests {
     #[test]
     fn sha256_is_stable() {
         assert_eq!(
-            sha256(b"abc"),
+            dependencies::sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }

@@ -1,4 +1,20 @@
 //! OdRdza: configurable build backend used alongside Cargo, CMake and Make.
+#[path = "odrdza/backend/mod.rs"]
+mod backend;
+mod build_script;
+mod dependencies;
+#[path = "odrdza/executor.rs"]
+mod executor;
+mod ir;
+#[path = "odrdza/language.rs"]
+mod language;
+#[path = "odrdza/manifest/mod.rs"]
+mod manifest;
+#[path = "odrdza/planner/mod.rs"]
+mod planner;
+#[path = "odrdza/translation.rs"]
+mod translation;
+
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -337,10 +353,19 @@ pub fn actions() -> &'static [&'static str] {
         "package",
         "clean",
         "rebuild",
+        "native-build",
     ]
 }
 
 pub fn run(root: &Path, action: &str, extra: &[String]) -> Result<(), String> {
+    if action == "native-build" {
+        if !extra.is_empty() {
+            return Err("native-build does not accept extra arguments yet".into());
+        }
+        executor::build_from_file(root)?;
+        return Ok(());
+    }
+
     let descriptor = read_descriptor(root)?;
     if !actions().contains(&action) {
         return Err(format!(

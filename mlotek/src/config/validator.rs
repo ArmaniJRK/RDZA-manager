@@ -112,9 +112,10 @@ fn validate_project(section: &Section, errors: &mut Vec<ValidationError>) {
 }
 
 fn validate_build(section: &Section, errors: &mut Vec<ValidationError>) {
-    check_keys(section, &["target", "profile"], errors);
+    check_keys(section, &["target", "profile", "backend"], errors);
     check_choice(section, "target", &["native", "android"], errors);
     check_choice(section, "profile", &["debug", "release"], errors);
+    check_choice(section, "backend", &["native"], errors);
 
     for key in ["target", "profile"] {
         if !section.properties.contains_key(key) {
@@ -359,5 +360,33 @@ mod tests {
         );
 
         assert_eq!(validate(&config), Ok(()));
+    }
+
+    #[test]
+    fn rejects_cargo_backend() {
+        let config = parse_config(
+            "project {\n name = \"Mlotek\"\n version = \"0.1.0\"\n engine = \"mlotek-core\"\n}\nbuild {\n target = \"native\"\n profile = \"debug\"\n backend = \"cargo\"\n}",
+        );
+        assert!(validate(&config)
+            .unwrap_err()
+            .iter()
+            .any(|e| e.path == "build.backend"));
+    }
+
+    #[test]
+    fn accepts_native_backend_selection() {
+        let config = parse_config(
+            "project {\n name = \"Mlotek\"\n version = \"0.1.0\"\n engine = \"mlotek-core\"\n}\nbuild {\n target = \"native\"\n profile = \"debug\"\n backend = \"native\"\n}",
+        );
+        assert_eq!(validate(&config), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unknown_backend() {
+        let config = parse_config(
+            "project {\n name = \"Mlotek\"\n version = \"0.1.0\"\n engine = \"mlotek-core\"\n}\nbuild {\n target = \"native\"\n profile = \"debug\"\n backend = \"unknown\"\n}",
+        );
+        let errors = validate(&config).unwrap_err();
+        assert!(errors.iter().any(|e| e.path == "build.backend"));
     }
 }
