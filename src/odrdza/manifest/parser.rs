@@ -500,9 +500,38 @@ pub fn validate(project: &Project) -> Result<(), String> {
         }
     }
 
+    for (field, value) in [
+        ("target architecture", project.target.architecture.as_deref()),
+        ("target system", project.target.system.as_deref()),
+        ("target triple", project.target.triple.as_deref()),
+    ] {
+        if value.is_some_and(|value| value.trim().is_empty()) {
+            return Err(format!("{field} cannot be empty"));
+        }
+    }
+
     if let Some(triple) = &project.target.triple {
-        if triple.trim().is_empty() || triple.contains('/') || triple.contains('\\') {
+        if triple.contains('/') || triple.contains('\\\\') {
             return Err("invalid target triple".into());
+        }
+    }
+
+    if !project.artifacts.directory.is_empty()
+        && !safe_relative_path(&project.artifacts.directory)
+    {
+        return Err("artifact directory must be a safe relative path".into());
+    }
+
+    if let Some(application) = &project.application {
+        if application.bin.as_deref().is_some_and(|name| !valid_name(name)) {
+            return Err("invalid application binary name".into());
+        }
+        if application
+            .entrypoint
+            .as_deref()
+            .is_some_and(|entry| !safe_relative_path(entry))
+        {
+            return Err("application entrypoint must be a safe relative path".into());
         }
     }
 
