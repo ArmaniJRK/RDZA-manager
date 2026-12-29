@@ -113,14 +113,15 @@ impl Resolver<'_> {
             if !package.dependencies.local.is_empty() || !package.dependencies.system.is_empty() {
                 return Err(format!("registry dependency {identity} declares unsupported local/system dependencies"));
             }
-            self.packages.push(ResolvedRegistryDependency {
+            let resolved = ResolvedRegistryDependency {
                 project: package,
                 name: release.name.clone(),
                 version: version.to_string(),
                 root: destination,
                 manifest: manifest_path.clone(),
                 dependencies,
-            });
+            };
+            self.packages.push(resolved);
             self.visited.insert(identity, manifest_path.clone());
             Ok(manifest_path)
         })();
