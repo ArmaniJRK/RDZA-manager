@@ -154,9 +154,13 @@ fn compile_registry_rust_dependencies(
         }
         if let Some(triple) = package.project.target.triple.as_deref() {
             if triple != target.triple {
-                return Err(format!("registry dependency '{}' target differs from root target", package.name));
+                return Err(format!(
+                    "registry dependency '{}' target differs from root target",
+                    package.name
+                ));
             }
         }
+
         let mut dependencies = Vec::new();
         for manifest_path in &package.dependencies {
             let dependency = compiled.get(manifest_path).ok_or_else(|| {
@@ -164,19 +168,30 @@ fn compile_registry_rust_dependencies(
             })?;
             dependencies.push(dependency.clone());
         }
+
         let entry = project_input(&package.root, &package.project.build.entry)?;
-        let output_dir = root.join("target/odrdza/deps")
+        let output_dir = root
+            .join("target/odrdza/deps")
             .join(format!("registry-{index}-{crate_name}"));
         let output = output_dir.join(format!("lib{crate_name}.rlib"));
         backend::compile::compile_rust_rlib(
-            &entry, &output, &crate_name, target, tools,
+            &entry,
+            &output,
+            &crate_name,
+            target,
+            tools,
             package.project.project.edition.as_deref().unwrap_or(edition),
             package.project.build.optimization.as_str(),
-            &dependencies, &library_paths,
+            &dependencies,
+            &library_paths,
         )?;
-        compiled.insert(package.manifest.clone(), backend::compile::RustDependency {
-            crate_name, library_path: output,
-        });
+        compiled.insert(
+            package.manifest.clone(),
+            backend::compile::RustDependency {
+                crate_name,
+                library_path: output,
+            },
+        );
         library_paths.push(output_dir);
     }
 
