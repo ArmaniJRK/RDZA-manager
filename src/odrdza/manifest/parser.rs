@@ -484,6 +484,29 @@ pub fn validate(project: &Project) -> Result<(), String> {
     if !safe_relative_path(&project.build.entry) {
         return Err("build entry must be a safe relative path".into());
     }
+    if let Some(script) = &project.build_script {
+        if language != LanguageId::Rust {
+            return Err("build scripts are currently supported only for Rust projects".into());
+        }
+        if !safe_relative_path(&script.entry) {
+            return Err("build script entry must be a safe relative path".into());
+        }
+    }
+    for dependency in &project.build_dependencies.local {
+        if !safe_relative_path(dependency) {
+            return Err(format!("unsafe local build dependency path: {dependency}"));
+        }
+    }
+    for dependency in &project.build_dependencies.registry {
+        let Some((name, requirement)) = dependency.split_once("@") else {
+            return Err(format!("invalid registry build dependency: {dependency}"));
+        };
+        if !valid_name(name) || requirement.trim().is_empty() {
+            return Err(format!("invalid registry build dependency: {dependency}"));
+        }
+        crate::dependencies::parse_requirement(requirement)
+            .map_err(|error| format!("invalid build dependency version requirement for {name}: {error}"))?;
+    }
 
     if !valid_name(&project.build.output) {
         return Err("invalid build output name".into());
