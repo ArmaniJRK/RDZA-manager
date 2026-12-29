@@ -462,7 +462,7 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
 }
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
-fn download(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn download(url: &str) -> Result<Vec<u8>, String> {
     let response = client()
         .get(url)
         .send()
@@ -489,7 +489,7 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -533,7 +533,7 @@ fn validate_archive(bytes: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
-fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
+pub(crate) fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
     validate_archive(bytes)?;
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let decoder = GzDecoder::new(bytes);
@@ -620,7 +620,7 @@ fn verify_registry_index(
     Ok(())
 }
 
-fn fetch_index() -> Result<RegistryIndex, String> {
+pub(crate) fn fetch_index() -> Result<RegistryIndex, String> {
     let repositories = registry_urls();
     let mut merged = BTreeMap::<(String, String), RegistryPackage>::new();
     let mut successful = 0usize;
@@ -658,7 +658,7 @@ fn fetch_index() -> Result<RegistryIndex, String> {
     })
 }
 
-fn choose_version(
+pub(crate) fn choose_version(
     index: &RegistryIndex,
     name: &str,
     requirement: &str,
