@@ -1,74 +1,149 @@
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+use crate::{dependencies::{self, archive}, RegistryIndex, RegistryPackage};
 
 use super::manifest::{self, Project};
 
-#[derive(Debug)]
-pub(crate) struct ResolvedRegistryPackage {
-    pub(crate) project: Project,
-    pub(crate) root: PathBuf,
+#[derive(Debug, Clone)]
+pub struct ResolvedRegistryGraph {
+    pub root_dependencies: Vec<PathBuf>,
+    /// Packages are stored in dependency-first build order.
+    pub packages: Vec<ResolvedRegistryDependency>,
 }
 
-pub(crate) fn resolve_registry(
-    root: &Path,
-    project: &Project,
-) -> Result<Vec<ResolvedRegistryPackage>, String> {
+#[derive(Debug, Clone)]
+pub struct ResolvedRegistryDependency {
+    pub project: Project,
+    pub name: String,
+    pub version: String,
+    pub root: PathBuf,
+    pub manifest: PathBuf,
+    pub dependencies: Vec<PathBuf>,
+}
+
+pub fn resolve_registry(root: &Path, project: &Project) -> Result<ResolvedRegistryGraph, String> {
     if project.dependencies.registry.is_empty() {
-        return Ok(Vec::new());
+        return Ok(ResolvedRegistryGraph { root_dependencies: Vec::new(), packages: Vec::new() });
     }
 
     let index = crate::fetch_index()?;
-    let cache = root.join("target/odrdza/registry");
-    fs::create_dir_all(&cache)
-        .map_err(|error| format!("cannot create native registry cache: {error}"))?;
+    let cache_root = root.join("target/odrdza/registry-source");
+    let mut resolver = Resolver {
+        index: &index,
+        cache_root: &cache_root,
+        visiting: HashSet::new(),
+        visited: HashMap::new(),
+        packages: Vec::new(),
+    };
+    let root_dependencies = resolver.resolve_specs(&project.dependencies.registry)?;
+    Ok(ResolvedRegistryGraph { root_dependencies, packages: resolver.packages })
+}
 
-    let mut resolved = Vec::new();
-    for spec in &project.dependencies.registry {
-        let (name, requirement) = spec.split_once('@')
-            .ok_or_else(|| format!("invalid registry dependency: {spec}"))?;
-        if !crate::dependencies::valid_name(name) {
-            return Err(format!("invalid registry package name: {name}"));
-        }
+struct Resolver<'a> {
+    index: &'a RegistryIndex,
+    cache_root: &'a Path,
+    visiting: HashSet<String>,
+    visited: HashMap<String, PathBuf>,
+    packages: Vec<ResolvedRegistryDependency>,
+}
 
-        let release = crate::choose_version(&index, name, requirement)?;
-        let bytes = crate::download(&release.url)?;
-        let actual = crate::sha256(&bytes);
-        if !actual.eq_ignore_ascii_case(&release.sha256) {
-            return Err(format!("SHA-256 mismatch for registry package {name}@{}", release.version));
+impl Resolver<'_> {
+    fn resolve_specs(&mut self, specs: &[String]) -> Result<Vec<PathBuf>, String> {
+        let mut manifests = Vec::with_capacity(specs.len());
+        for spec in specs {
+            let (name, requirement) = spec.split_once('@')
+                .ok_or_else(|| format!("invalid registry dependency '{spec}'; expected name@version"))?;
+            if !dependencies::valid_name(name) {
+                return Err(format!("invalid registry package name: {name}"));
+            }
+            let release = dependencies::choose_version(self.index, name, requirement)?;
+            manifests.push(self.resolve_release(&release)?);
         }
-
-        let package_root = cache.join(format!("{}-{}", name, release.version));
-        if package_root.exists() {
-            fs::remove_dir_all(&package_root)
-                .map_err(|error| format!("cannot refresh cached package {name}: {error}"))?;
-        }
-        fs::create_dir_all(&package_root)
-            .map_err(|error| format!("cannot prepare package cache {name}: {error}"))?;
-        if let Err(error) = crate::unpack_archive(&bytes, &package_root) {
-            let _ = fs::remove_dir_all(&package_root);
-            return Err(format!("cannot unpack registry package {name}: {error}"));
-        }
-
-        let manifest = super::package_manifest_path(&package_root)
-            .ok_or_else(|| format!("registry package {name} has no native Project.rdza manifest"))?;
-        let package = manifest::parse_file(&manifest)?;
-        if package.project.name != release.name || package.project.version != release.version {
-            let _ = fs::remove_dir_all(&package_root);
-            return Err(format!("registry metadata does not match Project.rdza for {name}"));
-        }
-
-        resolved.push(ResolvedRegistryPackage { project: package, root: package_root });
+        Ok(manifests)
     }
 
-    Ok(resolved)
+    fn resolve_release(&mut self, release: &RegistryPackage) -> Result<PathBuf, String> {
+        if !dependencies::valid_name(&release.name) {
+            return Err(format!("invalid registry package name: {}", release.name));
+        }
+        let version = semver::Version::parse(&release.version)
+            .map_err(|e| format!("invalid registry version {}@{}: {e}", release.name, release.version))?;
+        let identity = format!("{}@{}", release.name, version);
+        if let Some(path) = self.visited.get(&identity) {
+            return Ok(path.clone());
+        }
+        if !self.visiting.insert(identity.clone()) {
+            return Err(format!("registry dependency cycle detected at {identity}"));
+        }
+
+        let result = (|| {
+            if release.sha256.len() != 64 || !release.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("invalid SHA-256 metadata for {identity}"));
+            }
+            let destination = self.cache_root.join(&release.name).join(version.to_string());
+            if !destination.is_dir() {
+                let bytes = crate::download(&release.url)?;
+                if dependencies::sha256(&bytes) != release.sha256.to_ascii_lowercase() {
+                    return Err(format!("SHA-256 verification failed for {identity}"));
+                }
+                let parent = destination.parent().ok_or("invalid registry cache path")?;
+                fs::create_dir_all(parent).map_err(|e| format!("cannot create registry cache: {e}"))?;
+                let staging = parent.join(format!(".{}-{}-{}", release.name, version, std::process::id()));
+                if staging.exists() { fs::remove_dir_all(&staging).map_err(|e| e.to_string())?; }
+                archive::unpack_archive(&bytes, &staging)?;
+                if destination.exists() { fs::remove_dir_all(&destination).map_err(|e| e.to_string())?; }
+                fs::rename(&staging, &destination).map_err(|e| format!("cannot publish registry source cache: {e}"))?;
+            }
+
+            let manifest_path = super::package_manifest_path(&destination)
+                .ok_or_else(|| format!("registry package {identity} has no Project.rdza manifest"))?;
+            let package = manifest::parse_file(&manifest_path)?;
+            if package.project.name != release.name || package.project.version != version.to_string() {
+                return Err(format!("registry metadata does not match Project.rdza for {identity}"));
+            }
+            if package.project.language != "rust" || package.build.kind != "library" {
+                return Err(format!("registry dependency {identity} must declare a Rust library"));
+            }
+
+            let dependencies = self.resolve_specs(&package.dependencies.registry)?;
+            if !package.dependencies.local.is_empty() || !package.dependencies.system.is_empty() {
+                return Err(format!("registry dependency {identity} declares unsupported local/system dependencies"));
+            }
+            self.packages.push(ResolvedRegistryDependency {
+                project: package,
+                name: release.name.clone(),
+                version: version.to_string(),
+                root: destination,
+                manifest: manifest_path.clone(),
+                dependencies,
+            });
+            self.visited.insert(identity, manifest_path.clone());
+            Ok(manifest_path)
+        })();
+
+        self.visiting.remove(&format!("{}@{}", release.name, version));
+        result
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn registry_specs_require_name_and_semver_requirement() {
-        let (name, req) = "serde@^1.0".split_once('@').unwrap();
-        assert_eq!(name, "serde");
-        assert!(crate::dependencies::parse_requirement(req).is_ok());
-        assert!(crate::dependencies::parse_requirement("not-semver").is_err());
+    fn registry_graph_is_empty_without_registry_dependencies() {
+        let project = manifest::parse(r#"
+project { name = "root" version = "2026" language = "rust" }
+build { type = "executable" entry = "src/main.rs" output = "root" }
+sources { rust = ["src/main.rs"] }
+"#).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let graph = resolve_registry(dir.path(), &project).unwrap();
+        assert!(graph.packages.is_empty());
+        assert!(graph.root_dependencies.is_empty());
     }
 }
