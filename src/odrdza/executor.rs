@@ -31,10 +31,8 @@ fn compile_local_rust_dependencies(
         return Ok((Vec::new(), Vec::new()));
     }
 
-    if !project.dependencies.registry.is_empty() || !project.dependencies.system.is_empty() {
-        return Err(
-            "registry and system dependencies are not supported by native OdRdza yet".into(),
-        );
+    if !project.dependencies.system.is_empty() {
+        return Err("system dependencies are not supported by native OdRdza yet".into());
     }
 
     if project.project.language != "rust" {
@@ -131,6 +129,73 @@ fn compile_local_rust_dependencies(
 
     Ok((root_dependencies, library_paths))
 }
+fn compile_registry_rust_dependencies(
+    root: &Path,
+    project: &Project,
+    target: &Target,
+    tools: &Toolchain,
+    edition: &str,
+) -> Result<(Vec<backend::compile::RustDependency>, Vec<PathBuf>), String> {
+    if project.dependencies.registry.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    if project.project.language != "rust" {
+        return Err("registry Rust dependencies require a Rust root project".into());
+    }
+
+    let packages = super::registry::resolve_registry(root, project)?;
+    let mut compiled = Vec::new();
+    let mut library_paths = Vec::new();
+    let mut crate_names = HashSet::new();
+
+    for (index, package) in packages.iter().enumerate() {
+        if package.project.project.language != "rust" || package.project.build.kind != "library" {
+            return Err(format!("registry dependency '{}' must be a Rust library", package.project.project.name));
+        }
+        if !package.project.dependencies.registry.is_empty()
+            || !package.project.dependencies.local.is_empty()
+            || !package.project.dependencies.system.is_empty()
+        {
+            return Err(format!(
+                "registry dependency '{}' has transitive dependencies; native transitive registry resolution is not enabled yet",
+                package.project.project.name
+            ));
+        }
+        if let Some(triple) = package.project.target.triple.as_deref() {
+            if triple != target.triple {
+                return Err(format!("registry dependency '{}' target differs from root target", package.project.project.name));
+            }
+        }
+
+        let crate_name = rust_crate_name(&package.project.project.name)?;
+        if !crate_names.insert(crate_name.clone()) {
+            return Err(format!("duplicate Rust crate name: {crate_name}"));
+        }
+
+        let entry = project_input(&package.root, &package.project.build.entry)?;
+        let output_dir = root.join("target/odrdza/deps").join(format!("registry-{index}-{crate_name}"));
+        let output = output_dir.join(format!("lib{crate_name}.rlib"));
+        backend::compile::compile_rust_rlib(
+            &entry,
+            &output,
+            &crate_name,
+            target,
+            tools,
+            package.project.project.edition.as_deref().unwrap_or(edition),
+            package.project.build.optimization.as_str(),
+            &[],
+            &[],
+        )?;
+        compiled.push(backend::compile::RustDependency {
+            crate_name,
+            library_path: output,
+        });
+        library_paths.push(output_dir);
+    }
+
+    Ok((compiled, library_paths))
+}
+
 fn project_input(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = Path::new(relative);
 
@@ -178,8 +243,12 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
 
     let edition = project.project.edition.as_deref().unwrap_or("2021");
     let optimization = project.build.optimization.as_str();
-    let (rust_dependencies, rust_library_paths) =
+    let (mut rust_dependencies, mut rust_library_paths) =
         compile_local_rust_dependencies(root, project, &target, &tools, edition)?;
+    let (registry_dependencies, registry_library_paths) =
+        compile_registry_rust_dependencies(root, project, &target, &tools, edition)?;
+    rust_dependencies.extend(registry_dependencies);
+    rust_library_paths.extend(registry_library_paths);
     let mut c_objects = Vec::new();
 
     for task in &plan.tasks {
