@@ -492,4 +492,40 @@ dependencies { local = ["back"] }
         let error = build_from_file(root).unwrap_err();
         assert!(error.contains("cycle"), "unexpected error: {error}");
     }
+
+    #[test]
+    fn build_from_file_rejects_malformed_transitive_dependency_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_project(root, r#"dependencies {
+    local = ["libs/math"]
+}"#);
+        fs::create_dir_all(root.join("libs/math")).unwrap();
+        fs::write(
+            root.join("libs/math/Project.rdza"),
+            r#"
+project {
+    name = "math"
+    version = "2026"
+    language = "rust"
+}
+build {
+    type = "library"
+    entry = "../escape.rs"
+    output = "math"
+}
+sources {
+    rust = ["src/**/*.rs"]
+}
+"#,
+        )
+        .unwrap();
+
+        let error = build_from_file(root).unwrap_err();
+        assert!(
+            error.contains("safe relative path") || error.contains("unsafe source"),
+            "unexpected error: {error}"
+        );
+    }
+
 }
