@@ -296,3 +296,61 @@ pub fn compile_rust_rlib(
 
     execute(command, "native Rust rlib build")
 }
+
+
+/// Builds a procedural macro for the HOST compiler, never for the target triple.
+pub fn compile_rust_proc_macro_host(
+    entry: &Path,
+    output: &Path,
+    crate_name: &str,
+    tools: &Toolchain,
+    edition: &str,
+    optimization: &str,
+    dependencies: &[RustDependency],
+    library_paths: &[PathBuf],
+) -> Result<(), String> {
+    if !entry.is_file() {
+        return Err(format!("Rust proc-macro entry does not exist: {}", entry.display()));
+    }
+    if !crate_name
+        .chars()
+        .next()
+        .map(|c| c == '_' || c.is_ascii_alphabetic())
+        .unwrap_or(false)
+        || !crate_name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    {
+        return Err(format!("invalid Rust crate name: {crate_name}"));
+    }
+
+    prepare_output(output)?;
+    let mut command = Command::new(&tools.rustc);
+    command
+        .arg("--crate-type=proc-macro")
+        .arg("--crate-name")
+        .arg(crate_name)
+        .arg("--edition")
+        .arg(edition)
+        .arg(entry)
+        .arg("-o")
+        .arg(output);
+    apply_optimization(&mut command, optimization);
+
+    for path in library_paths {
+        command.arg("-L").arg(path);
+    }
+    for dependency in dependencies {
+        if !dependency.library_path.is_file() {
+            return Err(format!(
+                "Rust proc-macro dependency library does not exist: {}",
+                dependency.library_path.display()
+            ));
+        }
+        command.arg("--extern").arg(format!(
+            "{}={}",
+            dependency.crate_name,
+            dependency.library_path.display()
+        ));
+    }
+
+    execute(command, "native host Rust proc-macro build")
+}
