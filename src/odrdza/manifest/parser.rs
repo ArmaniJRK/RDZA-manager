@@ -441,6 +441,23 @@ pub fn validate(project: &Project) -> Result<(), String> {
         return Err(format!("unsupported build type '{}'", project.build.kind));
     }
 
+    let language = LanguageId::from_name(&project.project.language)
+        .ok_or_else(|| format!("unsupported project language '{}'", project.project.language))?;
+    let compatible = match language {
+        LanguageId::Rust => true,
+        LanguageId::C => matches!(project.build.kind.as_str(), "executable" | "static-library"),
+        LanguageId::Python | LanguageId::NodeJs | LanguageId::Kotlin => {
+            project.build.kind == "executable"
+        }
+    };
+    if !compatible {
+        return Err(format!(
+            "build type '{}' is not supported for language '{}'",
+            project.build.kind,
+            language.as_str()
+        ));
+    }
+
     if !matches!(project.build.mode.as_str(), "native" | "rust-translation") {
         return Err(format!("unsupported build mode: {}", project.build.mode));
     }
@@ -497,6 +514,22 @@ pub fn validate(project: &Project) -> Result<(), String> {
     for dependency in &project.dependencies.system {
         if !valid_name(dependency) {
             return Err(format!("invalid system dependency name: {dependency}"));
+        }
+    }
+
+    for feature in &project.features.default {
+        if !valid_name(feature) {
+            return Err(format!("invalid default feature name: {feature}"));
+        }
+    }
+
+    for (field, values) in [
+        ("required tool", &project.requirements.tools),
+        ("required library", &project.requirements.libraries),
+        ("required runtime", &project.requirements.runtimes),
+    ] {
+        if values.iter().any(|value| value.trim().is_empty()) {
+            return Err(format!("{field} name cannot be empty"));
         }
     }
 
@@ -786,6 +819,45 @@ sources {
         let source = VALID.replace(
             "build {",
             "application {\n    entrypoint = \"../outside\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+
+    #[test]
+    fn rejects_wrong_scalar_types_in_manifest_sections() {
+        let cases = [
+            VALID.replace("version = \"2026\"", "version = 2026"),
+            VALID.replace("optimization = \"release\"", "optimization = true"),
+            VALID.replace("rust = [\"src/**/*.rs\"]", "rust = \"src/**/*.rs\""),
+        ];
+        for source in cases {
+            assert!(parse(&source).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_build_kind_incompatible_with_language() {
+        let source = VALID
+            .replace("language = \"rust\"", "language = \"python\"")
+            .replace("type = \"executable\"", "type = \"static-library\"");
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_default_feature_name() {
+        let source = VALID.replace(
+            "build {",
+            "features {\n    default = [\"bad/feature\"]\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_non_boolean_profile_debug_symbols() {
+        let source = VALID.replace(
+            "build {",
+            "profiles {\n    release {\n        optimization = \"3\"\n        debug_symbols = \"yes\"\n    }\n}\nbuild {",
         );
         assert!(parse(&source).is_err());
     }
