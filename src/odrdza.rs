@@ -4,7 +4,6 @@
 mod backend;
 mod build_script;
 mod dependencies;
-mod registry;
 #[path = "odrdza/executor.rs"]
 mod executor;
 mod ir;
@@ -14,6 +13,7 @@ mod language;
 mod manifest;
 #[path = "odrdza/planner/mod.rs"]
 mod planner;
+mod registry;
 mod translation;
 use std::{
     collections::BTreeSet,
