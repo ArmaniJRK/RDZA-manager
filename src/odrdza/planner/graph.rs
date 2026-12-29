@@ -158,7 +158,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
         ),
         (LanguageId::Rust, "proc-macro") => (
             TaskKind::BuildRustProcMacro,
-            format!("lib{}.so", project.build.output),
+            format!("lib{}{}", project.build.output, std::env::consts::DLL_SUFFIX),
         ),
         (LanguageId::Python, "executable") => {
             (TaskKind::PreparePython, project.build.output.clone())
@@ -464,4 +464,35 @@ c = ["native/*.c"]
         assert_eq!(plan.tasks[2].kind, TaskKind::BuildCStaticLibrary);
         assert!(plan.output.ends_with("libdemo.a"));
     }
+    #[test]
+    fn creates_rust_proc_macro_host_task() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/lib.rs"),
+            "extern crate proc_macro; use proc_macro::TokenStream; #[proc_macro] pub fn demo(_: TokenStream) -> TokenStream { \"()\".parse().unwrap() }",
+        ).unwrap();
+        let source = r#"
+project {
+name = "demo-macro"
+version = "2026"
+language = "rust"
+edition = "2021"
+}
+build {
+type = "proc-macro"
+entry = "src/lib.rs"
+output = "demo_macro"
+}
+sources {
+rust = ["src/lib.rs"]
+}
+"#;
+        let project = manifest::parse(source).unwrap();
+        let plan = create(dir.path(), &project).unwrap();
+        assert_eq!(plan.tasks.last().unwrap().kind, TaskKind::BuildRustProcMacro);
+        assert!(plan.output.ends_with(std::env::consts::DLL_SUFFIX));
+    }
+
+
 }
