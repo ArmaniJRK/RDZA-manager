@@ -98,9 +98,13 @@ fn value<'a>(block: &'a Block, key: &str) -> Option<&'a Value> {
 
 fn required_string(block: &Block, key: &str) -> Result<String, String> {
     match value(block, key) {
-        Some(Value::String(value)) => Ok(value.clone()),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(value.clone()),
+        Some(Value::String(_)) => Err(format!(
+            "property '{}' in block '{}' cannot be empty",
+            key, block.name
+        )),
         Some(_) => Err(format!(
-            "property '{}' in block '{}' must be a quoted string",
+            "property '{}' in block '{}' must be a non-empty quoted string",
             key, block.name
         )),
         None => Err(format!(
@@ -112,9 +116,13 @@ fn required_string(block: &Block, key: &str) -> Result<String, String> {
 
 fn optional_string(block: &Block, key: &str) -> Result<Option<String>, String> {
     match value(block, key) {
-        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
+        Some(Value::String(_)) => Err(format!(
+            "property '{}' in block '{}' cannot be empty",
+            key, block.name
+        )),
         Some(_) => Err(format!(
-            "property '{}' in block '{}' must be a quoted string",
+            "property '{}' in block '{}' must be a non-empty quoted string",
             key, block.name
         )),
         None => Ok(None),
@@ -715,6 +723,40 @@ sources {
         let source = VALID.replace(
             "rust = [\"src/**/*.rs\"]",
             "rust = [\"\"]",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+
+    #[test]
+    fn rejects_empty_required_build_property() {
+        let source = VALID.replace("entry = \"src/main.rs\"", "entry = \"\"");
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_optional_target_property() {
+        let source = VALID.replace(
+            "build {",
+            "target {\n    architecture = \"\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_artifact_directory() {
+        let source = VALID.replace(
+            "build {",
+            "artifacts {\n    directory = \"../outside\"\n}\nbuild {",
+        );
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_application_entrypoint() {
+        let source = VALID.replace(
+            "build {",
+            "application {\n    entrypoint = \"../outside\"\n}\nbuild {",
         );
         assert!(parse(&source).is_err());
     }
