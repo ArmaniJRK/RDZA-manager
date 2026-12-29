@@ -8,6 +8,7 @@ pub struct BuildScriptOutput {
     pub rustc_env: Vec<(String, String)>,
     pub link_lib: Vec<String>,
     pub link_search: Vec<String>,
+    pub link_args: Vec<String>,
     pub rerun_if_changed: Vec<PathBuf>,
     pub rerun_if_env_changed: Vec<String>,
     pub warnings: Vec<String>,
@@ -42,6 +43,10 @@ impl BuildScriptOutput {
                     }
                 }
                 "rustc-link-lib" => result.link_lib.push(value.into()),
+                "rustc-link-arg" | "rustc-link-arg-bin" | "rustc-link-arg-bins" |
+                "rustc-link-arg-tests" | "rustc-link-arg-examples" | "rustc-link-arg-benches" => {
+                    result.link_args.push(value.into());
+                },
                 "rustc-link-search" => result.link_search.push(value.into()),
                 "rerun-if-changed" => {
                     result.rerun_if_changed.push(PathBuf::from(value));
