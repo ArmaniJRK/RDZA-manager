@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::odrdza::{
+    dependencies::ResolvedLocalGraph,
     language::LanguageId,
     manifest::{self, Project},
 };
@@ -32,10 +33,20 @@ pub struct BuildTask {
 pub struct BuildPlan {
     pub tasks: Vec<BuildTask>,
     pub output: String,
+    /// Local dependency graph resolved from the same manifest used for planning.
+    pub local_dependencies: Option<ResolvedLocalGraph>,
 }
 
 pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
     manifest::validate(project)?;
+
+    let local_dependencies = if project.dependencies.local.is_empty() {
+        None
+    } else {
+        let manifest = super::super::package_manifest_path(root)
+            .ok_or("local dependencies require a Project.rdza manifest on disk")?;
+        Some(super::super::dependencies::resolve_local(root, &manifest, project)?)
+    };
 
     let language = LanguageId::from_name(&project.project.language)
         .ok_or_else(|| format!("unknown project language: {}", project.project.language))?;
@@ -200,7 +211,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
         output: output.clone(),
     });
 
-    Ok(BuildPlan { tasks, output })
+    Ok(BuildPlan { tasks, output, local_dependencies })
 }
 
 #[cfg(test)]
