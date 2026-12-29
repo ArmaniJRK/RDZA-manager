@@ -511,7 +511,7 @@ pub fn validate(project: &Project) -> Result<(), String> {
     }
 
     if let Some(triple) = &project.target.triple {
-        if triple.contains('/') || triple.contains('\\\\') {
+        if triple.contains('/') || triple.contains('\\') {
             return Err("invalid target triple".into());
         }
     }
