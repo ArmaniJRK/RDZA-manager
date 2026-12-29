@@ -417,3 +417,79 @@ pub fn build_from_file(root: &Path) -> Result<PathBuf, String> {
     let project = manifest::parse_file(&manifest_path)?;
     build(root, &project)
 }
+
+
+#[cfg(test)]
+mod project_flow_tests {
+    use super::*;
+    use std::fs;
+
+    fn write_project(root: &Path, dependencies: &str) {
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        fs::write(
+            root.join("Project.rdza"),
+            format!(r#"
+project {{
+    name = "flow-root"
+    version = "2026"
+    language = "rust"
+    edition = "2021"
+}}
+build {{
+    type = "executable"
+    entry = "src/main.rs"
+    output = "flow_root"
+}}
+sources {{
+    rust = ["src/**/*.rs"]
+}}
+{dependencies}
+"#),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn build_from_file_rejects_malformed_manifest_before_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("Project.rdza"),
+            "project { name = 42 }\nbuild { type = true }\n",
+        )
+        .unwrap();
+
+        let error = build_from_file(dir.path()).unwrap_err();
+        assert!(
+            error.contains("invalid RDZA manifest") || error.contains("must be"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_from_file_rejects_dependency_cycle_before_toolchain_discovery() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_project(root, r#"dependencies {\n    local = ["libs/math"]\n}"#);
+
+        fs::create_dir_all(root.join("libs/math/src")).unwrap();
+        fs::write(root.join("libs/math/src/lib.rs"), "pub fn math() {}").unwrap();
+        fs::write(
+            root.join("libs/math/Project.rdza"),
+            r#"
+project { name = "math" version = "2026" language = "rust" edition = "2021" }
+build { type = "library" entry = "src/lib.rs" output = "math" }
+sources { rust = ["src/**/*.rs"] }
+dependencies { local = ["back"] }
+"#,
+        )
+        .unwrap();
+        symlink(root, root.join("libs/math/back")).unwrap();
+
+        let error = build_from_file(root).unwrap_err();
+        assert!(error.contains("cycle"), "unexpected error: {error}");
+    }
+}
