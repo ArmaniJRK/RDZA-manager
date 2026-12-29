@@ -1,0 +1,29 @@
+# Natywna konfiguracja silnika Młotek
+
+project {
+    name = "Mlotek"
+    version = "0.1.0"
+    engine = "mlotek-core"
+}
+
+build {
+    target = "native"
+    profile = "debug"
+}
+
+android {
+    enabled = false
+    target = "apk"
+    min_sdk = 23
+}
+
+toolchain {
+    rust = true
+    c = false
+    kotlin = false
+}
+
+translations {
+    enabled = true
+    source_languages = ["C", "Node.js", "Python", "Rust", "Kotlin", "Ruby"]
+}
