@@ -26,6 +26,7 @@ fn compile_local_rust_dependencies(
     target: &Target,
     tools: &Toolchain,
     edition: &str,
+    graph: Option<&super::dependencies::ResolvedLocalGraph>,
 ) -> Result<(Vec<backend::compile::RustDependency>, Vec<PathBuf>), String> {
     if project.dependencies.local.is_empty() {
         return Ok((Vec::new(), Vec::new()));
@@ -39,9 +40,7 @@ fn compile_local_rust_dependencies(
         return Err("local Rust dependencies require a Rust root project".into());
     }
 
-    let manifest =
-        super::package_manifest_path(root).ok_or("missing native OdRdza project manifest")?;
-    let graph = super::dependencies::resolve_local(root, &manifest, project)?;
+    let graph = graph.ok_or("planner did not provide the resolved local dependency graph")?;
 
     let mut compiled: HashMap<PathBuf, backend::compile::RustDependency> = HashMap::new();
     let mut crate_names = HashSet::new();
@@ -243,8 +242,14 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
 
     let edition = project.project.edition.as_deref().unwrap_or("2021");
     let optimization = project.build.optimization.as_str();
-    let (mut rust_dependencies, mut rust_library_paths) =
-        compile_local_rust_dependencies(root, project, &target, &tools, edition)?;
+    let (mut rust_dependencies, mut rust_library_paths) = compile_local_rust_dependencies(
+        root,
+        project,
+        &target,
+        &tools,
+        edition,
+        plan.local_dependencies.as_ref(),
+    )?;
     let (registry_dependencies, registry_library_paths) =
         compile_registry_rust_dependencies(root, project, &target, &tools, edition)?;
     rust_dependencies.extend(registry_dependencies);
