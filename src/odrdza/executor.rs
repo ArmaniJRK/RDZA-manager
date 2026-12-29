@@ -106,6 +106,7 @@ fn compile_local_rust_dependencies(
             package.project.build.optimization.as_str(),
             &dependencies,
             &library_paths,
+            None,
         )?;
 
         compiled.insert(
@@ -184,6 +185,7 @@ fn compile_registry_rust_dependencies(
             package.project.build.optimization.as_str(),
             &dependencies,
             &library_paths,
+            None,
         )?;
         compiled.insert(
             package.manifest.clone(),
@@ -285,7 +287,6 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
         compile_registry_rust_dependencies(root, project, &target, &tools, edition)?;
     rust_dependencies.extend(registry_dependencies);
     rust_library_paths.extend(registry_library_paths);
-    let _build_script_directives = build_script_output;
     let mut c_objects = Vec::new();
 
     for task in &plan.tasks {
@@ -320,6 +321,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     optimization,
                     &rust_dependencies,
                     &rust_library_paths,
+                    build_script_output.as_ref(),
                 )?;
             }
 
@@ -338,6 +340,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     optimization,
                     &rust_dependencies,
                     &rust_library_paths,
+                    build_script_output.as_ref(),
                 )?;
             }
 
@@ -355,6 +358,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     optimization,
                     &rust_dependencies,
                     &rust_library_paths,
+                    build_script_output.as_ref(),
                 )?;
             }
 
@@ -373,6 +377,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     optimization,
                     &rust_dependencies,
                     &rust_library_paths,
+                    build_script_output.as_ref(),
                 )?;
             }
 
