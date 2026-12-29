@@ -11,6 +11,7 @@ pub enum TaskKind {
     CompileC,
     BuildRustExecutable,
     BuildRustRlib,
+    BuildRustProcMacro,
     BuildRustStaticLibrary,
     BuildCStaticLibrary,
     BuildCExecutable,
@@ -96,7 +97,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
 
     if !matches!(
         project.build.kind.as_str(),
-        "executable" | "library" | "static-library"
+        "executable" | "library" | "static-library" | "proc-macro"
     ) {
         return Err("unsupported build configuration".into());
     }
@@ -155,6 +156,10 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
             TaskKind::BuildRustRlib,
             format!("lib{}.rlib", project.build.output),
         ),
+        (LanguageId::Rust, "proc-macro") => (
+            TaskKind::BuildRustProcMacro,
+            format!("lib{}.so", project.build.output),
+        ),
         (LanguageId::Python, "executable") => {
             (TaskKind::PreparePython, project.build.output.clone())
         }
@@ -178,6 +183,7 @@ pub fn create(root: &Path, project: &Project) -> Result<BuildPlan, String> {
     let id = match kind {
         TaskKind::BuildRustExecutable => "rust-executable",
         TaskKind::BuildRustRlib => "rust-rlib",
+        TaskKind::BuildRustProcMacro => "rust-proc-macro",
         TaskKind::BuildRustStaticLibrary => "rust-static-library",
         TaskKind::BuildCStaticLibrary => "c-static-library",
         TaskKind::BuildCExecutable => "c-executable",
