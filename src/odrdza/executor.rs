@@ -142,57 +142,52 @@ fn compile_registry_rust_dependencies(
         return Err("registry Rust dependencies require a Rust root project".into());
     }
 
-    let packages = super::registry::resolve_registry(root, project)?;
-    let mut compiled = Vec::new();
+    let graph = super::registry::resolve_registry(root, project)?;
+    let mut compiled: HashMap<PathBuf, backend::compile::RustDependency> = HashMap::new();
     let mut library_paths = Vec::new();
     let mut crate_names = HashSet::new();
 
-    for (index, package) in packages.iter().enumerate() {
-        if package.project.project.language != "rust" || package.project.build.kind != "library" {
-            return Err(format!("registry dependency '{}' must be a Rust library", package.project.project.name));
-        }
-        if !package.project.dependencies.registry.is_empty()
-            || !package.project.dependencies.local.is_empty()
-            || !package.project.dependencies.system.is_empty()
-        {
-            return Err(format!(
-                "registry dependency '{}' has transitive dependencies; native transitive registry resolution is not enabled yet",
-                package.project.project.name
-            ));
-        }
-        if let Some(triple) = package.project.target.triple.as_deref() {
-            if triple != target.triple {
-                return Err(format!("registry dependency '{}' target differs from root target", package.project.project.name));
-            }
-        }
-
-        let crate_name = rust_crate_name(&package.project.project.name)?;
+    for (index, package) in graph.packages.iter().enumerate() {
+        let crate_name = rust_crate_name(&package.name)?;
         if !crate_names.insert(crate_name.clone()) {
             return Err(format!("duplicate Rust crate name: {crate_name}"));
         }
-
+        if let Some(triple) = package.project.target.triple.as_deref() {
+            if triple != target.triple {
+                return Err(format!("registry dependency '{}' target differs from root target", package.name));
+            }
+        }
+        let mut dependencies = Vec::new();
+        for manifest_path in &package.dependencies {
+            let dependency = compiled.get(manifest_path).ok_or_else(|| {
+                format!("registry dependency not compiled before '{}'", package.name)
+            })?;
+            dependencies.push(dependency.clone());
+        }
         let entry = project_input(&package.root, &package.project.build.entry)?;
-        let output_dir = root.join("target/odrdza/deps").join(format!("registry-{index}-{crate_name}"));
+        let output_dir = root.join("target/odrdza/deps")
+            .join(format!("registry-{index}-{crate_name}"));
         let output = output_dir.join(format!("lib{crate_name}.rlib"));
         backend::compile::compile_rust_rlib(
-            &entry,
-            &output,
-            &crate_name,
-            target,
-            tools,
+            &entry, &output, &crate_name, target, tools,
             package.project.project.edition.as_deref().unwrap_or(edition),
             package.project.build.optimization.as_str(),
-            &[],
-            &[],
+            &dependencies, &library_paths,
         )?;
-        compiled.push(backend::compile::RustDependency {
-            crate_name,
-            library_path: output,
+        compiled.insert(package.manifest.clone(), backend::compile::RustDependency {
+            crate_name, library_path: output,
         });
         library_paths.push(output_dir);
     }
 
-    Ok((compiled, library_paths))
+    let mut root_dependencies = Vec::new();
+    for manifest_path in &graph.root_dependencies {
+        let dependency = compiled.get(manifest_path).ok_or_else(|| {
+            format!("root registry dependency not compiled: {}", manifest_path.display())
+        })?;
+        root_dependencies.push(dependency.clone());
+    }
+    Ok((root_dependencies, library_paths))
 }
 
 fn project_input(root: &Path, relative: &str) -> Result<PathBuf, String> {
