@@ -23,7 +23,7 @@ uruchamia `gradle build`. Zaimplementowane.
 - **OdRdza** — wykonuje receptę `OdRdza.rdza` i jej jawne
 kroki. Zaimplementowane jako backend.
 
-Wybór backendu może pochodzić z manifestu rdza.toml ([build].system) albo z
+Wybór backendu może pochodzić z manifestu rdza.rdza (blok build, klucz system) albo z
 opcji --system. Automatyczne wykrywanie rozpoznaje pliki charakterystyczne dla
 danego ekosystemu. COLA uruchamia programy bez pośrednictwa powłoki.
 
@@ -37,7 +37,7 @@ gwarantuje, że każda biblioteka ma gotowy binding.
 Główne biblioteki Rust widoczne w Cargo.toml:
 
 - HTTP i transport: reqwest z rustls, SOCKS i JSON.
-- Serializacja i konfiguracja: serde, serde_json, toml.
+- Serializacja i konfiguracja: serde, serde_json oraz własny format COLA (src/format).
 - Wersjonowanie i integralność: semver, sha2.
 - Archiwa: tar, flate2.
 - Terminal: crossterm.
@@ -80,7 +80,7 @@ skonfigurowanego modułu kontrolnego z --run oraz wymaga zmiennej
 COLA_NIKTO_TARGET z adresem HTTP/HTTPS. Konfiguracja musi jawnie zawierać
 placeholder ${COLA_NIKTO_TARGET}; cel nie jest zgadywany.
 
-Przykładowy plik cola-modules.example.toml nie konfiguruje skanowania Nikto.
+Przykładowy plik cola-modules.example.rdza nie konfiguruje skanowania Nikto.
 Wbudowana sonda sprawdza tylko wersję. Nie ma automatycznego skanowania obcych
 hostów.
 
@@ -126,20 +126,21 @@ wersje, licencje, testy, raportowanie wyników i kontrolę nad zakresem analizy.
 
 ## 8. Jak dodawać kolejne narzędzia
 
-Dodatkowe sondy można opisać w lokalnym pliku cola-modules.toml, kopiując
-cola-modules.example.toml. Każdy wpis określa nazwę, program, argumenty
+Dodatkowe sondy można opisać w lokalnym pliku cola-modules.rdza, kopiując
+cola-modules.example.rdza. Każdy wpis określa nazwę, program, argumenty
 wersji, opcjonalne argumenty kontroli i to, czy narzędzie jest wymagane. Plik
 jest wykonywalną konfiguracją: używaj wyłącznie zaufanych wpisów i programów.
 
 Minimalny przykład:
 
-```toml
-[[modules]]
-name = "My tool"
-program = "my-tool"
-version_args = ["--version"]
-check_args = ["--self-test"]
-required = false
+```text
+module {
+    name = "My tool"
+    program = "my-tool"
+    version_args = ["--version"]
+    check_args = ["--self-test"]
+    required = false
+}
 ```
 
 Argumenty są przekazywane bezpośrednio do programu. Nie są interpretowane

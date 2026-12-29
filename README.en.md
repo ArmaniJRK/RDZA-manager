@@ -1,8 +1,10 @@
 # RDZA — package, application and tool manager
 
-[Polski](README.md) · [Changelog](CHANGELOG.en.md) · [Project history](CHANGELOG)
-
-[Integrations and tools](docs/integrations-and-tools.en.md) · [Integracje PL](docs/integrations-and-tools.md)
+[Polski](README.md) [Changelog](CHANGELOG.en.md) [Historia zmian](CHANGELOG)
+[Integrations and tools](docs/integrations-and-tools.en.md) [Integracje
+PL](docs/integrations-and-tools.md) zmian](CHANGELOG) · [Integrations and
+tools](docs/integrations-and-tools.en.md) · [Integracje
+PL](docs/integrations-and-tools.md)
 
 RDZA is an ecosystem for managing packages, applications, dependencies and
 build workflows. Its current user-facing program is written in Rust and
@@ -36,7 +38,7 @@ Requires Rust/Cargo compatible with rust-version in Cargo.toml.
 ## COLA package-management features
 
 The program handles local packages, Git sources, a remote index, semver
-versions and dependencies. The rdza.toml manifest describes package name,
+versions and dependencies. The rdza.rdza manifest (COLA's own format) describes package name,
 version, kind, language, target, application entry point, dependencies and
 host requirements.
 
@@ -85,7 +87,7 @@ packages are rolled back if the transaction fails.
 - Archive SHA-256 verification before extraction and archive-path validation.
 - Optional Ed25519 index signatures and trusted-key management.
 - Signature enforcement through require_signatures = true in
-~/.rdza/config.toml.
+~/.rdza/config.rdza.
 - Dependency-cycle detection, reverse-dependency protection and transactional
 rollback.
 - Host requirements can declare tools, runtimes and libraries. Executables are
@@ -106,7 +108,7 @@ confirmation.
 Keys: ↑/↓ or j/k — select; / — search; Tab — all/installed; i — install; d —
 remove; R — refresh; q — quit.
 
-TOML profiles define reusable package sets installed together.
+.rdza profiles define reusable package sets installed together.
 
 ## Build backends and OdRdza
 
@@ -182,7 +184,7 @@ algorithm or package-signing mechanism.
 
     cola crypto encrypt backup.tar
     cola crypto decrypt backup.tar.age
-    cola crypto encrypt config.toml --output config.toml.age
+    cola crypto encrypt config.rdza --output config.rdza.age
 
 ## Tool and module audit
 
@@ -193,7 +195,7 @@ algorithm or package-signing mechanism.
 
 The audit checks tool availability and versions, can emit JSON and — only with
 explicit --run — executes configured checks. Extra modules are described in
-cola-modules.toml, based on cola-modules.example.toml. Configured programs run
+cola-modules.rdza, based on cola-modules.example.rdza. Configured programs run
 with the user's permissions, so use trusted entries only. Nikto scanning
 requires an explicit authorized target through COLA_NIKTO_TARGET.
 
@@ -209,7 +211,7 @@ SOCKS5 proxy with remote DNS resolution.
     cola transport-tor off
 
 A running Tor service is required. The setting is stored in
-~/.rdza/config.toml; COLA_TOR_PROXY can override the proxy. TLS remains
+~/.rdza/config.rdza; COLA_TOR_PROXY can override the proxy. TLS remains
 enabled. This transport does not tunnel external Git processes.
 
 ## ZŁOM — independent shell prototype

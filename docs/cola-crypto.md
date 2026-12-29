@@ -11,8 +11,8 @@ cola crypto encrypt backup.tar
 cola crypto decrypt backup.tar.age
 # creates backup.tar; prompts for the passphrase without echo
 
-cola crypto encrypt config.toml --output config.toml.age
-cola crypto decrypt config.toml.age --output config-restored.toml
+cola crypto encrypt config.rdza --output config.rdza.age
+cola crypto decrypt config.rdza.age --output config-restored.rdza
 ```
 
 The input is never overwritten. Existing output files are rejected. On Unix, newly created output files are restricted to owner read/write (0600). If an operation fails, COLA removes its incomplete output file.

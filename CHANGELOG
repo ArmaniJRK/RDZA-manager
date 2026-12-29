@@ -16,8 +16,11 @@ Git.
 `list/ls`, `refresh`, `plan`, `repo`, `key`, `profile`, `doctor`, `lock`,
 `sync`, `history`, `download`, `outdated`, `check`, `freeze`, `cache`, `run` i
 `registry`.
-- Manifesty `rdza.toml` opisują: rodzaj pakietu, język, target, punkt wejścia,
-zależności i wymagania środowiska hosta.
+- Manifesty `rdza.rdza` we własnym formacie COLA opisują: rodzaj pakietu,
+język, target, punkt wejścia, zależności i wymagania środowiska hosta.
+- Konfiguracja, profile, moduły audytu, lockfile i deskryptor OdRdza także
+są we własnym formacie; zależność od crate'a `toml` usunięta. Stare pliki
+`.toml` dają jasną podpowiedź przepisania na `.rdza`.
 - Wiele rejestrów HTTPS, wersjonowanie semver, rekurencyjne rozwiązywanie
 zależności oraz plik blokady `rdza.lock`.
 - Plany instalacji z kontrolą wstępną oraz wycofywanie nowych pakietów
@@ -96,7 +99,7 @@ oraz katalog metadanych Metasploit.
 - Wyraźnie oznaczono Autopsy, The Sleuth Kit, bulk_extractor,
 hashdeep i binwalk jako niepotwierdzone / planowane adaptery.
 - Dodano opis zależności Rust i sposób rejestrowania dodatkowych
-narzędzi przez cola-modules.toml.
+narzędzi przez cola-modules.rdza.
 
 Szczegóły: [Integracje i narzędzia](docs/integrations-and-tools.md).
 

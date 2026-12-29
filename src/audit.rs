@@ -1,23 +1,41 @@
 //! COLA module and toolchain verifier. Commands are invoked directly (never through a shell).
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{env, fs, process::Command};
 
-#[derive(Debug, Deserialize, Default)]
-struct ModuleFile {
-    #[serde(default)]
-    modules: Vec<ModuleSpec>,
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct ModuleSpec {
     name: String,
     program: String,
-    #[serde(default = "default_version_args")]
     version_args: Vec<String>,
-    #[serde(default)]
     check_args: Vec<String>,
-    #[serde(default)]
     required: bool,
+}
+
+/// Dodatkowe moduły z cola-modules.rdza: powtarzane bloki module.
+fn parse_modules(text: &str) -> Result<Vec<ModuleSpec>, String> {
+    let document =
+        crate::format::parse(text).map_err(|e| format!("invalid cola-modules.rdza: {e}"))?;
+    let mut modules = Vec::new();
+    for block in document.blocks_named("module") {
+        let name = block
+            .get_str("name")
+            .ok_or("invalid cola-modules.rdza: module.name is required")?
+            .to_string();
+        let program = block
+            .get_str("program")
+            .ok_or("invalid cola-modules.rdza: module.program is required")?
+            .to_string();
+        modules.push(ModuleSpec {
+            name,
+            program,
+            version_args: block
+                .get_string_list("version_args")
+                .unwrap_or_else(default_version_args),
+            check_args: block.get_string_list("check_args").unwrap_or_default(),
+            required: block.get_bool("required").unwrap_or(false),
+        });
+    }
+    Ok(modules)
 }
 
 fn default_version_args() -> Vec<String> {
@@ -167,15 +185,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let mut modules = builtins();
-    let config_path = env::current_dir()
-        .map_err(|e| e.to_string())?
-        .join("cola-modules.toml");
+    let dir = env::current_dir().map_err(|e| e.to_string())?;
+    let config_path = dir.join("cola-modules.rdza");
+    if !config_path.exists() && dir.join("cola-modules.toml").exists() {
+        return Err(
+            "found legacy cola-modules.toml but COLA now reads cola-modules.rdza; rewrite it in the COLA format, for example:\nmodule {\n    name = \"Example extra tool\"\n    program = \"example-tool\"\n}"
+                .into(),
+        );
+    }
     if config_path.exists() {
         let raw = fs::read_to_string(&config_path)
             .map_err(|e| format!("cannot read {}: {e}", config_path.display()))?;
-        let configured: ModuleFile =
-            toml::from_str(&raw).map_err(|e| format!("invalid cola-modules.toml: {e}"))?;
-        modules.extend(configured.modules);
+        modules.extend(parse_modules(&raw)?);
     }
 
     let mut rows = Vec::new();
@@ -258,6 +279,18 @@ mod tests {
         assert!(validate_program("sh -c whoami").is_err());
         assert!(validate_program("../nikto").is_err());
         assert!(validate_program("/usr/bin/nikto").is_err());
+    }
+
+    #[test]
+    fn parses_module_blocks_with_defaults() {
+        let modules = parse_modules(
+            "module {\n    name = \"Extra\"\n    program = \"extra-tool\"\n    required = true\n}\n",
+        )
+        .unwrap();
+        assert_eq!(modules.len(), 1);
+        assert_eq!(modules[0].version_args, vec!["--version"]);
+        assert!(modules[0].required);
+        assert!(parse_modules("module {\n    name = \"x\"\n}\n").is_err());
     }
 
     #[test]

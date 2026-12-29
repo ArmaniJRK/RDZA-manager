@@ -20,6 +20,7 @@ pub struct Assignment {
 pub struct Block {
     pub name: String,
     pub assignments: Vec<Assignment>,
+    pub children: Vec<Block>,
     pub line: usize,
 }
 
@@ -91,9 +92,28 @@ impl Parser {
         self.skip_newlines();
 
         let mut assignments = Vec::new();
+        let mut children = Vec::new();
 
         while !matches!(self.current().kind, TokenKind::RBrace | TokenKind::Eof) {
-            assignments.push(self.parse_assignment()?);
+            let mut lookahead = self.position + 1;
+            while self
+                .tokens
+                .get(lookahead)
+                .is_some_and(|token| matches!(&token.kind, TokenKind::Newline))
+            {
+                lookahead += 1;
+            }
+            let is_child = matches!(&self.current().kind, TokenKind::Ident(_))
+                && self
+                    .tokens
+                    .get(lookahead)
+                    .is_some_and(|token| matches!(&token.kind, TokenKind::LBrace));
+
+            if is_child {
+                children.push(self.parse_block()?);
+            } else {
+                assignments.push(self.parse_assignment()?);
+            }
             self.skip_newlines();
         }
 
@@ -102,6 +122,7 @@ impl Parser {
         Ok(Block {
             name,
             assignments,
+            children,
             line: token.line,
         })
     }

@@ -13,15 +13,16 @@ Built-in probes cover Rust/Cargo, Git, Python, Chimera's `apk` and `cbuild`, Nik
 
 ## Adding N modules
 
-Copy `cola-modules.example.toml` to `cola-modules.toml` in the project directory and add one `[[modules]]` block per extra tool:
+Copy `cola-modules.example.rdza` to `cola-modules.rdza` in the project directory and add one `module` block per extra tool:
 
-```toml
-[[modules]]
-name = "My compiler"
-program = "my-compiler"
-version_args = ["--version"]
-check_args = ["--self-test"]
-required = false
+```text
+module {
+    name = "My compiler"
+    program = "my-compiler"
+    version_args = ["--version"]
+    check_args = ["--self-test"]
+    required = false
+}
 ```
 
 The program field must be a PATH executable name, not a path or shell command. Arguments are passed directly to the process; no shell expansion, pipes, or interpolation occur. Configured check commands are only executed when `--run` is explicitly supplied. Treat the module file as executable configuration and only use trusted files.
@@ -34,6 +35,6 @@ Rust is the orchestration and reporting core. Tool-specific integrations remain 
 - Maltego: official Python `maltego-transforms` SDK.
 - Chimera: `apk` / `cbuild` environment and CI container.
 - Nikto: dedicated scanner job with target validation.
-- Additional tools: `cola-modules.toml` entries.
+- Additional tools: `cola-modules.rdza` entries.
 
 The audit is a verifier, not a replacement for the individual tools or their full test suites.

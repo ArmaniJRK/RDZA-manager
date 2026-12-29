@@ -10,6 +10,9 @@ pub struct Project {
     pub features: Features,
     pub profiles: BTreeMap<String, Profile>,
     pub artifacts: Artifacts,
+    pub package: PackageMetadata,
+    pub application: Option<ApplicationMetadata>,
+    pub requirements: SystemRequirements,
 }
 
 #[derive(Debug, Clone)]
@@ -68,4 +71,24 @@ pub struct Profile {
 #[derive(Debug, Clone, Default)]
 pub struct Artifacts {
     pub directory: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PackageMetadata {
+    pub kind: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ApplicationMetadata {
+    pub bin: Option<String>,
+    pub entrypoint: Option<String>,
+    pub runtime: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SystemRequirements {
+    pub tools: Vec<String>,
+    pub libraries: Vec<String>,
+    pub runtimes: Vec<String>,
 }

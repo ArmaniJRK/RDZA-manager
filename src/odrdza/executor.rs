@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -6,6 +7,130 @@ use super::{
     planner::{self, TaskKind},
 };
 
+fn rust_crate_name(name: &str) -> Result<String, String> {
+    let normalized = name.replace('-', "_");
+    let mut chars = normalized.chars();
+    let valid_first = chars
+        .next()
+        .map(|c| c == '_' || c.is_ascii_alphabetic())
+        .unwrap_or(false);
+    if !valid_first || !chars.all(|c| c == '_' || c.is_ascii_alphanumeric()) {
+        return Err(format!("invalid Rust crate name: {name}"));
+    }
+    Ok(normalized)
+}
+
+fn compile_local_rust_dependencies(
+    root: &Path,
+    project: &Project,
+    target: &Target,
+    tools: &Toolchain,
+    edition: &str,
+) -> Result<(Vec<backend::compile::RustDependency>, Vec<PathBuf>), String> {
+    if project.dependencies.local.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    if !project.dependencies.registry.is_empty() || !project.dependencies.system.is_empty() {
+        return Err(
+            "registry and system dependencies are not supported by native OdRdza yet".into(),
+        );
+    }
+
+    if project.project.language != "rust" {
+        return Err("local Rust dependencies require a Rust root project".into());
+    }
+
+    let manifest =
+        super::package_manifest_path(root).ok_or("missing native OdRdza project manifest")?;
+    let graph = super::dependencies::resolve_local(root, &manifest, project)?;
+
+    let mut compiled: HashMap<PathBuf, backend::compile::RustDependency> = HashMap::new();
+    let mut crate_names = HashSet::new();
+    let mut library_paths = Vec::new();
+
+    for (index, package) in graph.packages.iter().enumerate() {
+        if package.project.project.language != "rust" || package.project.build.kind != "library" {
+            return Err(format!(
+                "local dependency '{}' must be a Rust library",
+                package.name
+            ));
+        }
+
+        if !package.project.dependencies.registry.is_empty()
+            || !package.project.dependencies.system.is_empty()
+        {
+            return Err(format!(
+                "dependency '{}' uses unsupported registry or system dependencies",
+                package.name
+            ));
+        }
+
+        if let Some(triple) = package.project.target.triple.as_deref() {
+            if triple != target.triple {
+                return Err(format!(
+                    "dependency '{}' target differs from root target",
+                    package.name
+                ));
+            }
+        }
+
+        let crate_name = rust_crate_name(&package.name)?;
+        if !crate_names.insert(crate_name.clone()) {
+            return Err(format!("duplicate Rust crate name: {crate_name}"));
+        }
+
+        let entry = project_input(&package.root, &package.project.build.entry)?;
+        let output_dir = root
+            .join("target/odrdza/deps")
+            .join(format!("{index}-{crate_name}"));
+        let output = output_dir.join(format!("lib{crate_name}.rlib"));
+
+        let mut dependencies = Vec::new();
+        for manifest_path in &package.dependencies {
+            let dependency = compiled
+                .get(manifest_path)
+                .ok_or_else(|| format!("dependency not compiled before '{}'", package.name))?;
+            dependencies.push(dependency.clone());
+        }
+
+        backend::compile::compile_rust_rlib(
+            &entry,
+            &output,
+            &crate_name,
+            target,
+            tools,
+            package
+                .project
+                .project
+                .edition
+                .as_deref()
+                .unwrap_or(edition),
+            package.project.build.optimization.as_str(),
+            &dependencies,
+            &library_paths,
+        )?;
+
+        compiled.insert(
+            package.manifest.clone(),
+            backend::compile::RustDependency {
+                crate_name,
+                library_path: output,
+            },
+        );
+        library_paths.push(output_dir);
+    }
+
+    let mut root_dependencies = Vec::new();
+    for manifest_path in &graph.root_dependencies {
+        let dependency = compiled
+            .get(manifest_path)
+            .ok_or_else(|| format!("root dependency not compiled: {}", manifest_path.display()))?;
+        root_dependencies.push(dependency.clone());
+    }
+
+    Ok((root_dependencies, library_paths))
+}
 fn project_input(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = Path::new(relative);
 
@@ -37,10 +162,6 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
         ));
     }
 
-    if project.build.kind == "library" {
-        return Err("dynamic libraries are not implemented yet".into());
-    }
-
     let plan = planner::create(root, project)?;
     let tools = Toolchain::discover()?;
 
@@ -57,6 +178,8 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
 
     let edition = project.project.edition.as_deref().unwrap_or("2021");
     let optimization = project.build.optimization.as_str();
+    let (rust_dependencies, rust_library_paths) =
+        compile_local_rust_dependencies(root, project, &target, &tools, edition)?;
     let mut c_objects = Vec::new();
 
     for task in &plan.tasks {
@@ -89,8 +212,26 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     &tools,
                     edition,
                     optimization,
-                    &[],
-                    &[],
+                    &rust_dependencies,
+                    &rust_library_paths,
+                )?;
+            }
+
+            TaskKind::BuildRustRlib => {
+                let entry = project_input(root, &task.input)?;
+                let output = root.join(&task.output);
+                let crate_name = project.build.output.replace('-', "_");
+                eprintln!("[OdRdza] rustc rlib: {}", task.input);
+                backend::compile::compile_rust_rlib(
+                    &entry,
+                    &output,
+                    &crate_name,
+                    &target,
+                    &tools,
+                    edition,
+                    optimization,
+                    &rust_dependencies,
+                    &rust_library_paths,
                 )?;
             }
 
@@ -107,8 +248,8 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                     &tools,
                     edition,
                     optimization,
-                    &[],
-                    &[],
+                    &rust_dependencies,
+                    &rust_library_paths,
                 )?;
             }
 
@@ -180,7 +321,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
 
 pub fn build_from_file(root: &Path) -> Result<PathBuf, String> {
     let manifest_path =
-        super::descriptor_path(root).ok_or("missing native OdRdza project manifest")?;
+        super::package_manifest_path(root).ok_or("missing native OdRdza project manifest")?;
 
     let project = manifest::parse_file(&manifest_path)?;
     build(root, &project)

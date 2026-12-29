@@ -1,25 +1,73 @@
-[dependencies]
-tools = ["cargo", "rustc"]
-libraries = []
-steps = [{ program = "cargo", args = ["fetch"] }]
+dependencies {
+    tools = ["cargo", "rustc"]
+    libraries = []
 
-[configure]
-steps = [{ program = "cargo", args = ["metadata", "--no-deps", "--format-version", "1"] }]
+    step {
+        program = "cargo"
+        args = ["fetch"]
+    }
 
-[build]
-steps = [{ program = "cargo", args = ["build", "--release"] }]
+}
 
-[test]
-steps = [{ program = "cargo", args = ["test", "--all-targets"] }]
+configure {
 
-[check]
-steps = [{ program = "cargo", args = ["check", "--all-targets"] }]
+    step {
+        program = "cargo"
+        args = ["metadata", "--no-deps", "--format-version", "1"]
+    }
 
-[install]
-steps = [{ program = "cargo", args = ["install", "--path", ".", "--root", "./target/odrdza-install", "--force"] }]
+}
 
-[package]
-steps = [{ program = "cargo", args = ["package", "--allow-dirty"] }]
+build {
 
-[clean]
-steps = [{ program = "cargo", args = ["clean"] }]
+    step {
+        program = "cargo"
+        args = ["build", "--release"]
+    }
+
+}
+
+test {
+
+    step {
+        program = "cargo"
+        args = ["test", "--all-targets"]
+    }
+
+}
+
+check {
+
+    step {
+        program = "cargo"
+        args = ["check", "--all-targets"]
+    }
+
+}
+
+install {
+
+    step {
+        program = "cargo"
+        args = ["install", "--path", ".", "--root", "./target/odrdza-install", "--force"]
+    }
+
+}
+
+package {
+
+    step {
+        program = "cargo"
+        args = ["package", "--allow-dirty"]
+    }
+
+}
+
+clean {
+
+    step {
+        program = "cargo"
+        args = ["clean"]
+    }
+
+}

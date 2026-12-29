@@ -1,8 +1,8 @@
 mod audit;
 mod build;
-mod config;
 mod crypto;
 mod dependencies;
+mod format;
 mod i18n;
 mod odrdza;
 mod translation_ir;
@@ -10,59 +10,48 @@ mod translations;
 mod tui;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use flate2::read::GzDecoder;
 use reqwest::blocking::Client;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs, io,
+    env, fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     process::{self, Command},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Clone)]
 struct Manifest {
     package: Package,
-    #[serde(default)]
     application: Option<Application>,
-    #[serde(default)]
     dependencies: BTreeMap<String, String>,
-    #[serde(default)]
     requirements: SystemRequirements,
 }
 
-#[derive(Debug, Default, Deserialize, Clone)]
+#[derive(Debug, Default, Clone)]
 struct SystemRequirements {
-    #[serde(default)]
     tools: Vec<String>,
-    #[serde(default)]
     libraries: Vec<String>,
-    #[serde(default)]
     runtimes: Vec<String>,
 }
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Clone)]
 struct Package {
     name: String,
     version: String,
-    #[serde(default)]
     description: String,
-    #[serde(default = "default_kind")]
     kind: String,
-    #[serde(default = "default_language")]
     language: String,
-    #[serde(rename = "rust-version", default)]
     rust_version: Option<String>,
-    #[serde(default)]
     target: Option<String>,
 }
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Clone)]
 struct Application {
-    #[serde(default)]
     bin: Option<String>,
-    #[serde(default)]
     entrypoint: Option<String>,
-    #[serde(default)]
     runtime: Option<String>,
 }
 #[derive(Debug, Deserialize)]
@@ -120,7 +109,10 @@ fn fail(message: impl std::fmt::Display) -> ! {
     process::exit(1);
 }
 fn valid_name(s: &str) -> bool {
-    dependencies::valid_name(s)
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 fn root() -> PathBuf {
     env::var_os("RDZA_HOME")
@@ -140,28 +132,65 @@ fn package_dir(name: &str, version: &str) -> PathBuf {
     packages_dir().join(name).join(version)
 }
 fn config_path() -> PathBuf {
-    root().join("config.toml")
+    root().join("config.rdza")
 }
+
+/// Stary plik TOML obok brakującego pliku .rdza: jasna podpowiedź
+/// zamiast cichego ignorowania ustawień użytkownika.
+fn legacy_toml_hint(new_path: &Path, old_name: &str, example: &str) -> Option<String> {
+    let old_path = new_path.with_file_name(old_name);
+    if !new_path.exists() && old_path.exists() {
+        Some(format!(
+            "found legacy {} but COLA now reads {}; rewrite it in the COLA format, for example:\n{example}",
+            old_path.display(),
+            new_path.display()
+        ))
+    } else {
+        None
+    }
+}
+
+const CONFIG_EXAMPLE: &str = "registries {\n    default = \"https://example.test/index.json\"\n}\ntransport {\n    tor = false\n    proxy = \"socks5h://127.0.0.1:9050\"\n}";
+const MANIFEST_EXAMPLE: &str = "package {\n    name = \"my-package\"\n    version = \"0.1.0\"\n}";
+
+fn load_config() -> Result<format::Document, String> {
+    let path = config_path();
+    if let Some(hint) = legacy_toml_hint(&path, "config.toml", CONFIG_EXAMPLE) {
+        return Err(hint);
+    }
+    match fs::read_to_string(&path) {
+        Ok(text) => format::parse(&text).map_err(|e| format!("invalid {}: {e}", path.display())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(format::Document { blocks: Vec::new() })
+        }
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+fn save_config(config: &format::Document) -> Result<(), String> {
+    let path = config_path();
+    fs::create_dir_all(root()).map_err(|e| e.to_string())?;
+    fs::write(&path, format::serialize(config))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 fn registry_urls() -> Vec<(String, String)> {
     if let Ok(url) = env::var("RDZA_REGISTRY") {
         return vec![("environment".into(), url)];
     }
-    let config: toml::Value = fs::read_to_string(config_path())
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let config = load_config().unwrap_or_else(|e| fail(e));
     let mut repos = Vec::new();
-    if let Some(table) = config.get("registries").and_then(toml::Value::as_table) {
-        for (name, value) in table {
-            if let Some(url) = value.as_str() {
-                repos.push((name.clone(), url.to_string()));
+    if let Some(block) = config.block("registries") {
+        for assignment in &block.assignments {
+            if let Some(url) = assignment.value.as_str() {
+                repos.push((assignment.key.clone(), url.to_string()));
             }
         }
     }
     if repos.is_empty() {
         let legacy = config
-            .get("registry")
-            .and_then(toml::Value::as_str)
+            .block("cola")
+            .and_then(|block| block.get_str("registry"))
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json"
@@ -188,21 +217,16 @@ fn valid_tor_proxy(proxy: &str) -> bool {
 }
 
 fn transport_tor_settings() -> Result<(bool, String), String> {
-    let config: toml::Value = fs::read_to_string(config_path())
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    let section = config.get("transport");
+    let config = load_config()?;
+    let section = config.block("transport");
     let enabled = section
-        .and_then(|v| v.get("tor"))
-        .and_then(toml::Value::as_bool)
+        .and_then(|block| block.get_bool("tor"))
         .unwrap_or(false);
     let proxy = env::var("RDZA_TOR_PROXY")
         .ok()
         .or_else(|| {
             section
-                .and_then(|v| v.get("proxy"))
-                .and_then(toml::Value::as_str)
+                .and_then(|block| block.get_str("proxy"))
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "socks5h://127.0.0.1:9050".into());
@@ -210,39 +234,23 @@ fn transport_tor_settings() -> Result<(bool, String), String> {
 }
 
 fn set_tor_transport(enabled: bool, proxy: Option<&str>) -> Result<(), String> {
-    let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() {
-        return Err("COLA config must be a TOML table".into());
-    }
-    if config.get("transport").is_none() {
-        config
-            .as_table_mut()
-            .unwrap()
-            .insert("transport".into(), toml::Value::Table(Default::default()));
-    }
-    let section = config
-        .get_mut("transport")
-        .and_then(toml::Value::as_table_mut)
-        .ok_or("[transport] must be a TOML table")?;
-    section.insert("tor".into(), toml::Value::Boolean(enabled));
     if let Some(proxy) = proxy {
         if !valid_tor_proxy(proxy) {
             return Err("Tor proxy must use socks5h:// so DNS lookups also go through Tor".into());
         }
-        section.insert("proxy".into(), toml::Value::String(proxy.to_string()));
+    }
+    let mut config = load_config()?;
+    let section = config.ensure_block("transport");
+    section.set("tor", format::Value::Bool(enabled));
+    if let Some(proxy) = proxy {
+        section.set("proxy", format::Value::String(proxy.to_string()));
     } else if section.get("proxy").is_none() {
-        section.insert(
-            "proxy".into(),
-            toml::Value::String("socks5h://127.0.0.1:9050".into()),
+        section.set(
+            "proxy",
+            format::Value::String("socks5h://127.0.0.1:9050".into()),
         );
     }
-    fs::create_dir_all(root()).map_err(|e| e.to_string())?;
-    fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    save_config(&config)
 }
 
 fn transport_tor_command(args: &[String]) -> Result<(), String> {
@@ -296,11 +304,75 @@ fn client() -> Client {
     }
     builder.build().unwrap_or_else(|e| fail(e))
 }
+fn required_str(block: &format::Block, key: &str, context: &str) -> Result<String, String> {
+    block
+        .get_str(key)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{context}.{key} is required and must be a string"))
+}
+
+fn optional_str(block: &format::Block, key: &str) -> Option<String> {
+    block.get_str(key).map(str::to_owned)
+}
+
+/// Manifest pakietu w formacie COLA (rdza.rdza):
+/// package { name = "..." version = "..." }
+/// dependencies { some-library = "^1.2" }
+/// requirements { tools = ["git"] }
+fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    let document = format::parse(text).map_err(|e| format!("invalid rdza.rdza: {e}"))?;
+    let package = document
+        .block("package")
+        .ok_or("rdza.rdza must declare a package block")?;
+    let application = document.block("application").map(|block| Application {
+        bin: optional_str(block, "bin"),
+        entrypoint: optional_str(block, "entrypoint"),
+        runtime: optional_str(block, "runtime"),
+    });
+    let mut dependencies = BTreeMap::new();
+    if let Some(block) = document.block("dependencies") {
+        for assignment in &block.assignments {
+            let requirement = assignment.value.as_str().ok_or_else(|| {
+                format!(
+                    "dependencies.{} must be a version requirement string",
+                    assignment.key
+                )
+            })?;
+            dependencies.insert(assignment.key.clone(), requirement.to_string());
+        }
+    }
+    let requirements = match document.block("requirements") {
+        Some(block) => SystemRequirements {
+            tools: block.get_string_list("tools").unwrap_or_default(),
+            libraries: block.get_string_list("libraries").unwrap_or_default(),
+            runtimes: block.get_string_list("runtimes").unwrap_or_default(),
+        },
+        None => SystemRequirements::default(),
+    };
+    Ok(Manifest {
+        package: Package {
+            name: required_str(package, "name", "package")?,
+            version: required_str(package, "version", "package")?,
+            description: optional_str(package, "description").unwrap_or_default(),
+            kind: optional_str(package, "kind").unwrap_or_else(default_kind),
+            language: optional_str(package, "language").unwrap_or_else(default_language),
+            rust_version: optional_str(package, "rust-version"),
+            target: optional_str(package, "target"),
+        },
+        application,
+        dependencies,
+        requirements,
+    })
+}
+
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let manifest_path = path.join("rdza.toml");
+    let manifest_path = path.join("rdza.rdza");
+    if let Some(hint) = legacy_toml_hint(&manifest_path, "rdza.toml", MANIFEST_EXAMPLE) {
+        return Err(hint);
+    }
     let text = fs::read_to_string(&manifest_path)
         .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-    let m: Manifest = toml::from_str(&text).map_err(|e| format!("invalid rdza.toml: {e}"))?;
+    let m = parse_manifest(&text)?;
     if !valid_name(&m.package.name) {
         return Err("invalid package.name".into());
     }
@@ -327,14 +399,14 @@ fn read_manifest(path: &Path) -> Result<Manifest, String> {
         if !valid_name(dependency) {
             return Err(format!("invalid dependency name: {dependency}"));
         }
-        dependencies::parse_requirement(requirement)
+        VersionReq::parse(requirement)
             .map_err(|e| format!("invalid version requirement for {dependency}: {e}"))?;
     }
     if m.package.kind == "application" {
         let app = m
             .application
             .as_ref()
-            .ok_or("application packages must declare [application]")?;
+            .ok_or("application packages must declare an application block")?;
         if m.package.language != "rust" && m.package.language != "native" {
             if app.runtime.as_deref().unwrap_or("").is_empty() {
                 return Err("non-Rust applications must declare application.runtime".into());
@@ -413,6 +485,41 @@ fn installed() -> io::Result<Vec<(String, String, String, String)>> {
     rows.sort();
     Ok(rows)
 }
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let response = client()
+        .get(url)
+        .send()
+        .map_err(|e| format!("download {url}: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("HTTP error for {url}: {e}"))?;
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_DOWNLOAD_BYTES)
+    {
+        return Err(format!(
+            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
+        ));
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_DOWNLOAD_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err(format!(
+            "download exceeds the {MAX_DOWNLOAD_BYTES}-byte size limit"
+        ));
+    }
+    Ok(bytes)
+}
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 fn temp_dir(label: &str) -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -423,11 +530,60 @@ fn temp_dir(label: &str) -> PathBuf {
         .join(format!("{label}-{}-{nonce}", process::id()))
 }
 fn validate_archive(bytes: &[u8]) -> Result<(), String> {
-    dependencies::archive::validate_archive(bytes)
+    let decoder = GzDecoder::new(bytes);
+    let mut archive = tar::Archive::new(decoder);
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("invalid package archive: {e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("invalid package archive entry: {e}"))?;
+        let path = entry
+            .path()
+            .map_err(|e| format!("invalid archive path: {e}"))?;
+        if path.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            return Err(format!(
+                "archive path escapes package directory: {}",
+                path.display()
+            ));
+        }
+        let kind = entry.header().entry_type();
+        if kind.is_symlink() || kind.is_hard_link() {
+            return Err(format!("archive links are not allowed: {}", path.display()));
+        }
+    }
+    Ok(())
 }
-
 fn unpack_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
-    dependencies::archive::unpack_archive(bytes, dest)
+    validate_archive(bytes)?;
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let decoder = GzDecoder::new(bytes);
+    let mut archive = tar::Archive::new(decoder);
+    archive
+        .unpack(dest)
+        .map_err(|e| format!("unsafe or invalid package archive: {e}"))?;
+    // Registry archives may have a single top-level directory.
+    let entries: Vec<_> = fs::read_dir(dest)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    if entries.len() == 1 && entries[0].file_type().map(|t| t.is_dir()).unwrap_or(false) {
+        let nested = entries[0].path();
+        let children: Vec<_> = fs::read_dir(&nested)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        for child in children {
+            let target = dest.join(child.file_name());
+            fs::rename(child.path(), target).map_err(|e| e.to_string())?;
+        }
+        fs::remove_dir(nested).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 fn require_registry_signatures() -> bool {
     if env::var("RDZA_REQUIRE_SIGNATURES")
@@ -436,14 +592,10 @@ fn require_registry_signatures() -> bool {
     {
         return true;
     }
-    fs::read_to_string(config_path())
-        .ok()
-        .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
-        .and_then(|value| {
-            value
-                .get("require_signatures")
-                .and_then(toml::Value::as_bool)
-        })
+    load_config()
+        .unwrap_or_else(|e| fail(e))
+        .block("cola")
+        .and_then(|block| block.get_bool("require_signatures"))
         .unwrap_or(false)
 }
 
@@ -462,15 +614,10 @@ fn verify_registry_index(
             Ok(())
         };
     };
-    let config: toml::Value = fs::read_to_string(config_path())
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let config = load_config()?;
     let encoded = config
-        .get("trusted_keys")
-        .and_then(toml::Value::as_table)
-        .and_then(|keys| keys.get(&signature.key_id))
-        .and_then(toml::Value::as_str)
+        .block("trusted_keys")
+        .and_then(|keys| keys.get_str(&signature.key_id))
         .ok_or_else(|| {
             format!(
                 "unknown signing key '{}' for repository '{repository}'",
@@ -504,7 +651,7 @@ fn fetch_index() -> Result<RegistryIndex, String> {
     let mut successful = 0usize;
     let mut errors = Vec::new();
     for (name, url) in repositories {
-        let result = dependencies::download(&client(), &url).and_then(|bytes| {
+        let result = download(&url).and_then(|bytes| {
             let wire: RegistryIndexWire = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("invalid registry index JSON: {e}"))?;
             verify_registry_index(&bytes, &wire, &name)?;
@@ -541,9 +688,22 @@ fn choose_version(
     name: &str,
     requirement: &str,
 ) -> Result<RegistryPackage, String> {
-    dependencies::choose_version(index, name, requirement)
+    let req = VersionReq::parse(requirement)
+        .map_err(|e| format!("invalid version requirement '{requirement}': {e}"))?;
+    index
+        .packages
+        .iter()
+        .filter(|p| p.name == name)
+        .filter_map(|p| {
+            Version::parse(&p.version)
+                .ok()
+                .filter(|v| req.matches(v))
+                .map(|v| (v, p))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p.clone())
+        .ok_or_else(|| format!("no registry release found for {name} {requirement}"))
 }
-
 fn executable_on_path(name: &str) -> bool {
     let candidate = Path::new(name);
     if candidate.components().count() > 1 {
@@ -614,9 +774,9 @@ fn preflight_release(
     if !visiting.insert(identity.clone()) {
         return Err(format!("dependency cycle detected at {identity}"));
     }
-    let bytes = dependencies::download(&client(), &release.url)?;
+    let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || dependencies::sha256(&bytes) != expected {
+    if expected.len() != 64 || sha256(&bytes) != expected {
         return Err(format!("SHA-256 verification failed for {identity}"));
     }
     let temp = temp_dir("rdza-preflight");
@@ -665,10 +825,8 @@ fn resolve_release_graph(
     let (manifest, temp) = if installed_path.exists() {
         (read_manifest(&installed_path)?, None)
     } else {
-        let bytes = dependencies::download(&client(), &release.url)?;
-        if release.sha256.len() != 64
-            || dependencies::sha256(&bytes) != release.sha256.to_ascii_lowercase()
-        {
+        let bytes = download(&release.url)?;
+        if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
             return Err(format!("SHA-256 verification failed for {identity}"));
         }
         let temp = temp_dir("rdza-lock-resolve");
@@ -944,9 +1102,9 @@ fn install_registry_release(
     if dest.exists() {
         return Ok(());
     }
-    let bytes = dependencies::download(&client(), &release.url)?;
+    let bytes = download(&release.url)?;
     let expected = release.sha256.to_ascii_lowercase();
-    if expected.len() != 64 || dependencies::sha256(&bytes) != expected {
+    if expected.len() != 64 || sha256(&bytes) != expected {
         return Err(format!(
             "SHA-256 verification failed for {} {}",
             release.name, release.version
@@ -1068,10 +1226,8 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     }
     let index = fetch_index()?;
     let release = choose_version(&index, name, requirement)?;
-    let bytes = dependencies::download(&client(), &release.url)?;
-    if release.sha256.len() != 64
-        || dependencies::sha256(&bytes) != release.sha256.to_ascii_lowercase()
-    {
+    let bytes = download(&release.url)?;
+    if release.sha256.len() != 64 || sha256(&bytes) != release.sha256.to_ascii_lowercase() {
         return Err(format!(
             "SHA-256 verification failed for {name} {}",
             release.version
@@ -1084,13 +1240,25 @@ fn download_package(spec: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct PackageProfile {
     name: String,
-    #[serde(default)]
     description: String,
-    #[serde(default)]
     packages: Vec<String>,
+}
+
+/// Profil w formacie COLA: profile { name = "..." packages = ["a", "b@^1"] }
+fn parse_profile(text: &str) -> Result<PackageProfile, String> {
+    let document = format::parse(text).map_err(|e| format!("invalid profile: {e}"))?;
+    let block = document
+        .block("profile")
+        .ok_or("invalid profile: missing profile block")?;
+    Ok(PackageProfile {
+        name: required_str(block, "name", "profile")
+            .map_err(|e| format!("invalid profile: {e}"))?,
+        description: optional_str(block, "description").unwrap_or_default(),
+        packages: block.get_string_list("packages").unwrap_or_default(),
+    })
 }
 
 fn profile_command(args: &[String]) -> Result<(), String> {
@@ -1101,13 +1269,13 @@ fn profile_command(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?
                 .join("profiles");
             if !dir.exists() {
-                println!("No ./profiles directory. Create one with profile TOML files.");
+                println!("No ./profiles directory. Create one with profile .rdza files.");
                 return Ok(());
             }
             let mut files = Vec::new();
             for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
                 let entry = entry.map_err(|e| e.to_string())?;
-                if entry.path().extension().and_then(|v| v.to_str()) == Some("toml") {
+                if entry.path().extension().and_then(|v| v.to_str()) == Some("rdza") {
                     files.push(entry.path());
                 }
             }
@@ -1120,11 +1288,16 @@ fn profile_command(args: &[String]) -> Result<(), String> {
         "show" | "install" => {
             let path = PathBuf::from(
                 args.get(1)
-                    .ok_or("usage: cola profile show|install <FILE.toml>")?,
+                    .ok_or("usage: cola profile show|install <FILE.rdza>")?,
             );
+            if path.extension().and_then(|v| v.to_str()) == Some("toml") {
+                return Err(format!(
+                    "{} is a legacy TOML profile; rewrite it as .rdza, for example:\nprofile {{\n    name = \"my-profile\"\n    packages = [\"some-package\"]\n}}",
+                    path.display()
+                ));
+            }
             let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let profile: PackageProfile =
-                toml::from_str(&text).map_err(|e| format!("invalid profile: {e}"))?;
+            let profile = parse_profile(&text)?;
             if action == "show" {
                 println!("{}\n{}\nPackages:", profile.name, profile.description);
                 for package in profile.packages {
@@ -1197,28 +1370,13 @@ fn plan_package(spec: &str) -> Result<(), String> {
 
 fn key_command(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str).unwrap_or("list");
-    let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() {
-        return Err("COLA config must be a TOML table".into());
-    }
-    if config.get("trusted_keys").is_none() {
-        config.as_table_mut().unwrap().insert(
-            "trusted_keys".into(),
-            toml::Value::Table(Default::default()),
-        );
-    }
+    let mut config = load_config()?;
     match action {
         "list" | "ls" => {
-            let keys = config
-                .get("trusted_keys")
-                .and_then(toml::Value::as_table)
-                .ok_or("[trusted_keys] must be a TOML table")?;
-            for id in keys.keys() {
-                println!("{id}");
+            if let Some(keys) = config.block("trusted_keys") {
+                for assignment in &keys.assignments {
+                    println!("{}", assignment.key);
+                }
             }
             Ok(())
         }
@@ -1239,29 +1397,21 @@ fn key_command(args: &[String]) -> Result<(), String> {
                 return Err("Ed25519 public key must decode to exactly 32 bytes".into());
             }
             config
-                .get_mut("trusted_keys")
-                .and_then(toml::Value::as_table_mut)
-                .ok_or("[trusted_keys] must be a TOML table")?
-                .insert(id.clone(), toml::Value::String(encoded.clone()));
-            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
-            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                .ensure_block("trusted_keys")
+                .set(id, format::Value::String(encoded.clone()));
+            save_config(&config)?;
             println!("Trusted Ed25519 key '{id}' added.");
             Ok(())
         }
         "remove" | "rm" => {
             let id = args.get(1).ok_or("usage: cola key remove <KEY_ID>")?;
             let removed = config
-                .get_mut("trusted_keys")
-                .and_then(toml::Value::as_table_mut)
-                .ok_or("[trusted_keys] must be a TOML table")?
-                .remove(id);
+                .block_mut("trusted_keys")
+                .and_then(|keys| keys.remove(id));
             if removed.is_none() {
                 return Err(format!("trusted key not found: {id}"));
             }
-            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
-            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            save_config(&config)?;
             println!("Trusted key '{id}' removed.");
             Ok(())
         }
@@ -1273,42 +1423,31 @@ fn key_command(args: &[String]) -> Result<(), String> {
 
 fn repository_command(args: &[String]) -> Result<(), String> {
     let action = args.first().map(String::as_str).unwrap_or("list");
-    let path = config_path();
-    let mut config: toml::Value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_else(|| toml::Value::Table(Default::default()));
-    if !config.is_table() {
-        return Err("COLA config must be a TOML table".into());
-    }
-    if config.get("registries").is_none() {
-        let mut initial = toml::map::Map::new();
+    let mut config = load_config()?;
+    if config.block("registries").is_none() {
+        // Migracja dawnego pojedynczego adresu z bloku cola.
         let legacy = config
-            .get("registry")
-            .and_then(toml::Value::as_str)
+            .block("cola")
+            .and_then(|block| block.get_str("registry"))
             .unwrap_or(
                 "https://raw.githubusercontent.com/ArmaniJRK/RDZA-manager/main/registry/index.json",
-            );
-        initial.insert("default".into(), toml::Value::String(legacy.to_string()));
+            )
+            .to_string();
         config
-            .as_table_mut()
-            .unwrap()
-            .insert("registries".into(), toml::Value::Table(initial));
+            .ensure_block("registries")
+            .set("default", format::Value::String(legacy));
     }
     match action {
         "list" | "ls" => {
-            let registries = config
-                .get("registries")
-                .and_then(toml::Value::as_table)
-                .ok_or("[registries] must be a TOML table")?;
-            if registries.is_empty() {
+            let registries = config.block("registries").unwrap();
+            if registries.assignments.is_empty() {
                 for (name, url) in registry_urls() {
                     println!("{name}: {url}");
                 }
             } else {
-                for (name, value) in registries {
-                    if let Some(url) = value.as_str() {
-                        println!("{name}: {url}");
+                for assignment in &registries.assignments {
+                    if let Some(url) = assignment.value.as_str() {
+                        println!("{}: {url}", assignment.key);
                     }
                 }
             }
@@ -1328,29 +1467,21 @@ fn repository_command(args: &[String]) -> Result<(), String> {
                 return Err("repository index URL must use HTTPS".into());
             }
             config
-                .get_mut("registries")
-                .and_then(toml::Value::as_table_mut)
-                .ok_or("[registries] must be a TOML table")?
-                .insert(name.clone(), toml::Value::String(url.clone()));
-            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
-            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                .ensure_block("registries")
+                .set(name, format::Value::String(url.clone()));
+            save_config(&config)?;
             println!("Added repository '{name}'.");
             Ok(())
         }
         "remove" | "rm" => {
             let name = args.get(1).ok_or("usage: cola repo remove <NAME>")?;
             let removed = config
-                .get_mut("registries")
-                .and_then(toml::Value::as_table_mut)
-                .ok_or("[registries] must be a TOML table")?
-                .remove(name);
+                .block_mut("registries")
+                .and_then(|registries| registries.remove(name));
             if removed.is_none() {
                 return Err(format!("repository not found: {name}"));
             }
-            fs::create_dir_all(root()).map_err(|e| e.to_string())?;
-            fs::write(&path, toml::to_string(&config).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            save_config(&config)?;
             println!("Removed repository '{name}'.");
             Ok(())
         }
@@ -1410,7 +1541,7 @@ fn check_installed_packages() -> Result<(), String> {
     for (name, version, _, _) in &rows {
         let manifest = read_manifest(&package_dir(name, version))?;
         for (dependency, requirement) in &manifest.dependencies {
-            let req = dependencies::parse_requirement(requirement)
+            let req = VersionReq::parse(requirement)
                 .map_err(|e| format!("invalid dependency requirement {dependency}: {e}"))?;
             let satisfied = versions
                 .get(dependency)
@@ -1548,7 +1679,7 @@ fn check_reverse_dependencies(name: &str) -> Result<(), String> {
         }
         let manifest = read_manifest(&package_dir(owner, version))?;
         if let Some(requirement) = manifest.dependencies.get(name) {
-            let req = dependencies::parse_requirement(requirement).map_err(|e| e.to_string())?;
+            let req = VersionReq::parse(requirement).map_err(|e| e.to_string())?;
             if rows
                 .iter()
                 .filter(|(n, _, _, _)| n == name)
@@ -1638,18 +1769,87 @@ fn doctor() -> Result<(), String> {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct LockedPackage {
     name: String,
     version: String,
-    #[serde(default)]
     sha256: String,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct RdzaLockfile {
     manifest: String,
-    #[serde(default)]
     package: Vec<LockedPackage>,
+}
+
+/// Lockfile w formacie COLA: blok lock plus powtarzane bloki package.
+fn parse_lockfile(text: &str) -> Result<RdzaLockfile, String> {
+    let document = format::parse(text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
+    let lock = document
+        .block("lock")
+        .ok_or("invalid rdza.lock: missing lock block; run cola lock to regenerate it")?;
+    let mut package = Vec::new();
+    for block in document.blocks_named("package") {
+        package.push(LockedPackage {
+            name: required_str(block, "name", "package")
+                .map_err(|e| format!("invalid rdza.lock: {e}"))?,
+            version: required_str(block, "version", "package")
+                .map_err(|e| format!("invalid rdza.lock: {e}"))?,
+            sha256: optional_str(block, "sha256").unwrap_or_default(),
+        });
+    }
+    Ok(RdzaLockfile {
+        manifest: required_str(lock, "manifest", "lock")
+            .map_err(|e| format!("invalid rdza.lock: {e}"))?,
+        package,
+    })
+}
+
+fn serialize_lockfile(manifest_name: &str, registry: &str, releases: &[RegistryPackage]) -> String {
+    let mut blocks = vec![format::Block {
+        name: "lock".into(),
+        assignments: vec![
+            format::Assignment {
+                key: "manifest".into(),
+                value: format::Value::String(manifest_name.to_string()),
+                line: 0,
+            },
+            format::Assignment {
+                key: "registry".into(),
+                value: format::Value::String(registry.to_string()),
+                line: 0,
+            },
+        ],
+        children: Vec::new(),
+        line: 0,
+    }];
+    for release in releases {
+        blocks.push(format::Block {
+            name: "package".into(),
+            assignments: vec![
+                format::Assignment {
+                    key: "name".into(),
+                    value: format::Value::String(release.name.clone()),
+                    line: 0,
+                },
+                format::Assignment {
+                    key: "version".into(),
+                    value: format::Value::String(release.version.clone()),
+                    line: 0,
+                },
+                format::Assignment {
+                    key: "sha256".into(),
+                    value: format::Value::String(release.sha256.clone()),
+                    line: 0,
+                },
+            ],
+            children: Vec::new(),
+            line: 0,
+        });
+    }
+    format!(
+        "# RDZA dependency lockfile; generated by cola lock.\n{}",
+        format::serialize(&format::Document { blocks })
+    )
 }
 
 fn sync_lockfile() -> Result<(), String> {
@@ -1658,8 +1858,7 @@ fn sync_lockfile() -> Result<(), String> {
     let path = project.join("rdza.lock");
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("{}: {e}; run cola lock first", path.display()))?;
-    let lock: RdzaLockfile =
-        toml::from_str(&text).map_err(|e| format!("invalid rdza.lock: {e}"))?;
+    let lock = parse_lockfile(&text)?;
     if lock.manifest != manifest.package.name {
         return Err(format!(
             "rdza.lock belongs to manifest '{}', not '{}'",
@@ -1726,27 +1925,7 @@ fn write_lockfile() -> Result<(), String> {
         let release = choose_version(&index, name, requirement)?;
         resolve_release_graph(&release, &index, &mut visiting, &mut checked, &mut resolved)?;
     }
-    let mut output = String::from("# RDZA dependency lockfile; generated by rdza lock.\n");
-    output.push_str(&format!(
-        "manifest = {}\n",
-        toml::Value::String(manifest.package.name.clone())
-    ));
-    output.push_str(&format!(
-        "registry = {}\n",
-        toml::Value::String(registry_url())
-    ));
-    for release in resolved {
-        output.push_str("\n[[package]]\n");
-        output.push_str(&format!("name = {}\n", toml::Value::String(release.name)));
-        output.push_str(&format!(
-            "version = {}\n",
-            toml::Value::String(release.version)
-        ));
-        output.push_str(&format!(
-            "sha256 = {}\n",
-            toml::Value::String(release.sha256)
-        ));
-    }
+    let output = serialize_lockfile(&manifest.package.name, &registry_url(), &resolved);
     let path = project.join("rdza.lock");
     fs::write(&path, output).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     println!("Wrote dependency lockfile: {}", path.display());
@@ -1755,9 +1934,9 @@ fn write_lockfile() -> Result<(), String> {
 
 fn usage() {
     if i18n::language() == "pl" {
-        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola crypto <encrypt|decrypt> <PLIK> [--output PLIK]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu pozostaje w rdza.toml.");
+        println!("COLA 0.3.0 — menedżer pakietów i aplikacji\n\nPAKIETY:\n  cola init [KATALOG]\n  cola install <PAKIET[@WERSJA]|ŚCIEŻKA|GIT_URL>\n  cola remove|uninstall <PAKIET>\n  cola update|upgrade [PAKIET]\n  cola search <TEKST>\n  cola info|show <PAKIET>\n  cola list|ls\n  cola refresh\n  cola plan <PAKIET[@WERSJA]>\n  cola tui                     # interaktywny menedżer pakietów\n  cola download <PAKIET[@WERSJA]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola crypto <encrypt|decrypt> <PLIK> [--output PLIK]\n  cola lock\n  cola sync                      # install exact versions from rdza.lock\n  cola history\n  cola profile list|show|install <FILE>\n  cola freeze\n  cola cache list|clean\n  cola run <APLIKACJA> [ARGUMENTY...]\n  cola registry\n  cola repo list|add|remove\n  cola key list|add|remove\n  cola transport-tor on|off|status|test [socks5h://HOST:PORT]\n\nBUDOWANIE:\n  cola build [--system BACKEND] [--dir KATALOG]\n  cola clean [--system BACKEND] [--dir KATALOG]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir KATALOG]\n\nBackend OdRdza czyta konfigurację z OdRdza.rdza. Manifest pakietu jest w rdza.rdza.");
     } else {
-        println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola translate python2rust <INPUT.py> [OUTPUT.rs]\n  cola crypto <encrypt|decrypt> <FILE> [--output FILE]\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest remains rdza.toml.");
+        println!("COLA 0.3.0 — Rust package and application manager\n\nPACKAGES:\n  cola init [DIR]\n  cola install <PACKAGE[@VERSION]|PATH|GIT_URL>\n  cola remove|uninstall <PACKAGE>\n  cola update|upgrade [PACKAGE]\n  cola search <TEXT>\n  cola info|show <PACKAGE>\n  cola list|ls\n  cola tui                     # interactive package manager\n  cola download <PACKAGE[@VERSION]>\n  cola outdated\n  cola check\n  cola doctor\n  cola audit [--json] [--strict] [--run]\n  cola translate routes|plan <SOURCE> <TARGET>\n  cola crypto <encrypt|decrypt> <FILE> [--output FILE]\n  cola freeze\n  cola cache list|clean\n  cola run <APP> [ARGS...]\n  cola registry\n\nBUILDING:\n  cola build [--system BACKEND] [--dir DIR]\n  cola clean [--system BACKEND] [--dir DIR]\n  cola odrdza <deps|configure|build|test|check|install|package|clean|rebuild> [--dir DIR]\n\nOdRdza reads build actions from OdRdza.rdza. The package manifest is rdza.rdza.");
     }
 }
 fn main() {
@@ -1782,9 +1961,9 @@ fn main() {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
-            let manifest = dir.join("rdza.toml");
+            let manifest = dir.join("rdza.rdza");
             if manifest.exists() {
-                fail("rdza.toml already exists");
+                fail("rdza.rdza already exists");
             }
             let candidate = dir
                 .file_name()
@@ -1796,7 +1975,7 @@ fn main() {
             } else {
                 "my-package"
             };
-            let body = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"A COLA package\"\nkind = \"library\"\nlanguage = \"rust\"\n");
+            let body = format!("package {{\n    name = \"{name}\"\n    version = \"0.1.0\"\n    description = \"A COLA package\"\n    kind = \"library\"\n    language = \"rust\"\n}}\n");
             fs::write(&manifest, body).unwrap_or_else(|e| fail(e));
             println!(
                 "{}",
@@ -2036,8 +2215,8 @@ mod tests {
     fn manifest_requires_semver_and_name() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
-            dir.path().join("rdza.toml"),
-            "[package]\nname='unit-test'\nversion='1.0.0'\nkind='library'\nlanguage='rust'\n",
+            dir.path().join("rdza.rdza"),
+            "package {\n    name = \"unit-test\"\n    version = \"1.0.0\"\n    kind = \"library\"\n    language = \"rust\"\n}\n",
         )
         .unwrap();
         let m = read_manifest(dir.path()).unwrap();
@@ -2080,8 +2259,8 @@ mod tests {
     fn manifest_rejects_invalid_dependency_constraints() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
-            dir.path().join("rdza.toml"),
-            "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\ncore='not-semver'\n",
+            dir.path().join("rdza.rdza"),
+            "package {\n    name = \"app\"\n    version = \"1.0.0\"\n}\ndependencies {\n    core = \"not-semver\"\n}\n",
         )
         .unwrap();
         assert!(read_manifest(dir.path())
@@ -2091,7 +2270,7 @@ mod tests {
     #[test]
     fn manifest_requires_runtime_and_entrypoint_for_script_apps() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='script-app'\nversion='1.0.0'\nkind='application'\nlanguage='python'\n[application]\nruntime='python3'\n").unwrap();
+        fs::write(dir.path().join("rdza.rdza"), "package {\n    name = \"script-app\"\n    version = \"1.0.0\"\n    kind = \"application\"\n    language = \"python\"\n}\napplication {\n    runtime = \"python3\"\n}\n").unwrap();
         assert!(read_manifest(dir.path())
             .unwrap_err()
             .contains("application.entrypoint"));
@@ -2118,7 +2297,7 @@ mod tests {
     #[test]
     fn manifest_parses_declared_host_requirements() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='req-test'\nversion='1.0.0'\n[requirements]\ntools=['git']\nruntimes=['python3']\nlibraries=['zlib']\n").unwrap();
+        fs::write(dir.path().join("rdza.rdza"), "package {\n    name = \"req-test\"\n    version = \"1.0.0\"\n}\nrequirements {\n    tools = [\"git\"]\n    runtimes = [\"python3\"]\n    libraries = [\"zlib\"]\n}\n").unwrap();
         let m = read_manifest(dir.path()).unwrap();
         assert_eq!(m.requirements.tools, vec!["git"]);
         assert_eq!(m.requirements.runtimes, vec!["python3"]);
@@ -2127,7 +2306,7 @@ mod tests {
     #[test]
     fn missing_host_tool_is_reported_before_install() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("rdza.toml"), "[package]\nname='req-test'\nversion='1.0.0'\n[requirements]\ntools=['rdza-definitely-missing-tool-9f4d']\n").unwrap();
+        fs::write(dir.path().join("rdza.rdza"), "package {\n    name = \"req-test\"\n    version = \"1.0.0\"\n}\nrequirements {\n    tools = [\"rdza-definitely-missing-tool-9f4d\"]\n}\n").unwrap();
         let manifest = read_manifest(dir.path()).unwrap();
         assert!(check_system_requirements(&manifest)
             .unwrap_err()
@@ -2145,9 +2324,87 @@ mod tests {
         assert!(key.verify(&[], &signature).is_ok());
     }
     #[test]
+    fn manifest_defaults_and_dependencies_parse() {
+        let m = parse_manifest(
+            "package {\n    name = \"demo\"\n    version = \"0.2.0\"\n}\ndependencies {\n    core = \"^1.2\"\n}\n",
+        )
+        .unwrap();
+        assert_eq!(m.package.kind, "library");
+        assert_eq!(m.package.language, "rust");
+        assert_eq!(m.dependencies.get("core").map(String::as_str), Some("^1.2"));
+        assert!(parse_manifest("package {\n    version = \"1.0.0\"\n}\n").is_err());
+    }
+
+    #[test]
+    fn legacy_toml_manifest_gets_rewrite_hint() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("rdza.toml"), "[package]\n").unwrap();
+        let error = read_manifest(dir.path()).unwrap_err();
+        assert!(error.contains("legacy"), "{error}");
+        assert!(error.contains("rdza.rdza"), "{error}");
+    }
+
+    #[test]
+    fn config_document_roundtrips_through_format() {
+        let mut config =
+            format::parse("registries {\n    default = \"https://example.test/index.json\"\n}\n")
+                .unwrap();
+        config
+            .ensure_block("transport")
+            .set("tor", format::Value::Bool(true));
+        config.ensure_block("transport").set(
+            "proxy",
+            format::Value::String("socks5h://127.0.0.1:9050".into()),
+        );
+        config
+            .ensure_block("trusted_keys")
+            .set("main", format::Value::String("AAAA".into()));
+        let again = format::parse(&format::serialize(&config)).unwrap();
+        assert_eq!(
+            again.block("transport").unwrap().get_bool("tor"),
+            Some(true)
+        );
+        assert_eq!(
+            again.block("trusted_keys").unwrap().get_str("main"),
+            Some("AAAA")
+        );
+        assert_eq!(
+            again.block("registries").unwrap().get_str("default"),
+            Some("https://example.test/index.json")
+        );
+    }
+
+    #[test]
+    fn lockfile_roundtrips_through_format() {
+        let releases = vec![RegistryPackage {
+            name: "core".into(),
+            version: "1.2.3".into(),
+            url: "https://example.test/core.tgz".into(),
+            sha256: "a".repeat(64),
+            description: String::new(),
+        }];
+        let text = serialize_lockfile("demo", "https://example.test/index.json", &releases);
+        let lock = parse_lockfile(&text).unwrap();
+        assert_eq!(lock.manifest, "demo");
+        assert_eq!(lock.package.len(), 1);
+        assert_eq!(lock.package[0].name, "core");
+        assert_eq!(lock.package[0].version, "1.2.3");
+    }
+
+    #[test]
+    fn profile_parses_packages() {
+        let profile = parse_profile(
+            "profile {\n    name = \"dev\"\n    packages = [\"core\", \"tools@^2\"]\n}\n",
+        )
+        .unwrap();
+        assert_eq!(profile.name, "dev");
+        assert_eq!(profile.packages, vec!["core", "tools@^2"]);
+    }
+
+    #[test]
     fn sha256_is_stable() {
         assert_eq!(
-            dependencies::sha256(b"abc"),
+            sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }

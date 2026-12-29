@@ -30,12 +30,11 @@ impl Backend {
 }
 
 fn configured_backend(root: &Path) -> Option<String> {
-    let manifest = fs::read_to_string(root.join("rdza.toml")).ok()?;
-    let value: toml::Value = toml::from_str(&manifest).ok()?;
-    value
-        .get("build")?
-        .get("system")?
-        .as_str()
+    let manifest = fs::read_to_string(root.join("rdza.rdza")).ok()?;
+    let document = crate::format::parse(&manifest).ok()?;
+    document
+        .block("build")?
+        .get_str("system")
         .map(str::to_owned)
 }
 
@@ -93,7 +92,7 @@ fn detect_backend(root: &Path, requested: Option<&str>) -> Result<Backend, Strin
         return Ok(Backend::Python);
     }
     Err(
-        "cannot detect build system; add [build] system = \"...\" to rdza.toml or pass --system"
+        "cannot detect build system; add a build block with system = \"...\" to rdza.rdza or pass --system"
             .into(),
     )
 }
@@ -350,8 +349,11 @@ mod tests {
         fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
         fs::write(
             d.path().join("OdRdza.rdza"),
-            r#"[build]
-steps = [{ program = "cargo" }]"#,
+            r#"build {
+    step {
+        program = "cargo"
+    }
+}"#,
         )
         .unwrap();
         assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
@@ -363,8 +365,11 @@ steps = [{ program = "cargo" }]"#,
             fs::write(d.path().join("Cargo.toml"), "[package]").unwrap();
             fs::write(
                 d.path().join(name),
-                r#"[build]
-steps = [{ program = "cargo" }]"#,
+                r#"build {
+    step {
+        program = "cargo"
+    }
+}"#,
             )
             .unwrap();
             assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::OdRdza);
@@ -382,7 +387,7 @@ steps = [{ program = "cargo" }]"#,
     fn rdza_descriptor_has_priority_over_aliases() {
         let d = tempfile::tempdir().unwrap();
         for name in ["OdRdza.rdza", "OdRdza.rdz", "OdRdza.rsni"] {
-            fs::write(d.path().join(name), "[build]\\nsteps = []").unwrap();
+            fs::write(d.path().join(name), "build {\\n}\\n").unwrap();
         }
         assert_eq!(
             crate::odrdza::descriptor_path(d.path())
@@ -391,6 +396,17 @@ steps = [{ program = "cargo" }]"#,
                 .unwrap(),
             "OdRdza.rdza"
         );
+    }
+
+    #[test]
+    fn backend_can_come_from_rdza_manifest() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("rdza.rdza"),
+            "package {\n    name = \"demo\"\n    version = \"0.1.0\"\n}\nbuild {\n    system = \"make\"\n}\n",
+        )
+        .unwrap();
+        assert_eq!(detect_backend(d.path(), None).unwrap(), Backend::Make);
     }
 
     #[test]

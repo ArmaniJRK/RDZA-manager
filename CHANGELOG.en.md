@@ -17,8 +17,11 @@ within the RDZA ecosystem.
 `list/ls`, `refresh`, `plan`, `repo`, `key`, `profile`, `doctor`, `lock`,
 `sync`, `history`, `download`, `outdated`, `check`, `freeze`, `cache`, `run`
 and `registry`.
-- `rdza.toml` manifests describe package kind, language, target,
-entry point, dependencies and host requirements.
+- `rdza.rdza` manifests in COLA's own format describe package kind,
+language, target, entry point, dependencies and host requirements.
+- Configuration, profiles, audit modules, the lockfile and the OdRdza
+descriptor also use the own format; the `toml` crate dependency is
+removed. Legacy `.toml` files produce a clear rewrite hint.
 - Multiple HTTPS registries, semver versioning, recursive dependency
 resolution and the `rdza.lock` lockfile.
 - Installation plans with preflight checks and rollback of newly
@@ -97,7 +100,7 @@ adapter, and the Metasploit metadata catalogue.
 - Marked Autopsy, The Sleuth Kit, bulk_extractor, hashdeep
 and binwalk as unconfirmed / planned adapters.
 - Added the Rust dependency overview and instructions for registering
-additional tools through cola-modules.toml.
+additional tools through cola-modules.rdza.
 
 Details: [Integrations and tools](docs/integrations-and-tools.en.md).
 

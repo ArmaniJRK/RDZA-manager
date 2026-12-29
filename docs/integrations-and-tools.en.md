@@ -23,7 +23,7 @@ runs `gradle build`. Implemented.
 - **OdRdza** — executes the `OdRdza.rdza` recipe and its explicit
 steps. Implemented as a backend.
 
-The backend can be selected in rdza.toml ([build].system) or with --system.
+The backend can be selected in rdza.rdza (build block, system key) or with --system.
 Automatic detection looks for ecosystem-specific project files. COLA launches
 programs directly, without a shell.
 
@@ -37,7 +37,7 @@ every library has a binding.
 Main Rust libraries listed in Cargo.toml:
 
 - HTTP and transport: reqwest with rustls, SOCKS and JSON.
-- Serialization and configuration: serde, serde_json, toml.
+- Serialization and configuration: serde, serde_json and COLA's own format (src/format).
 - Versioning and integrity: semver, sha2.
 - Archives: tar, flate2.
 - Terminal UI: crossterm.
@@ -79,7 +79,7 @@ check module with --run and requires COLA_NIKTO_TARGET to contain an
 HTTP/HTTPS URL. The configuration must explicitly include the
 ${COLA_NIKTO_TARGET} placeholder; the target is never guessed.
 
-cola-modules.example.toml does not configure a Nikto scan. The built-in probe
+cola-modules.example.rdza does not configure a Nikto scan. The built-in probe
 checks only the version. There is no automatic scanning of third-party hosts.
 
 Status: version probing is implemented; scanning requires separate explicit
@@ -124,20 +124,21 @@ versions, licenses, tests, result reporting and analysis-scope controls.
 
 ## 8. Adding more tools
 
-Additional probes can be declared in a local cola-modules.toml, copied from
-cola-modules.example.toml. Each entry defines a name, program, version
+Additional probes can be declared in a local cola-modules.rdza, copied from
+cola-modules.example.rdza. Each entry defines a name, program, version
 arguments, optional check arguments and whether the tool is required. This
 file is executable configuration: use only trusted entries and programs.
 
 Minimal example:
 
-```toml
-[[modules]]
-name = "My tool"
-program = "my-tool"
-version_args = ["--version"]
-check_args = ["--self-test"]
-required = false
+```text
+module {
+    name = "My tool"
+    program = "my-tool"
+    version_args = ["--version"]
+    check_args = ["--self-test"]
+    required = false
+}
 ```
 
 Arguments are passed directly to the program and are not interpreted by a

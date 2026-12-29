@@ -303,12 +303,10 @@ build {
         write_manifest(&root.join("libs/b/Pakiet.rdza"), r#""shared""#);
         write_manifest(&root.join("libs/a/common/Pakiet.rdza"), "");
 
-        std::os::unix::fs::symlink("../a/common", root.join("libs/b/shared"))
-            .unwrap();
+        std::os::unix::fs::symlink("../a/common", root.join("libs/b/shared")).unwrap();
 
         let project = manifest::parse_file(&root.join("OdRdza.rdza")).unwrap();
-        let result =
-            resolve_local(&root, &root.join("OdRdza.rdza"), &project).unwrap();
+        let result = resolve_local(&root, &root.join("OdRdza.rdza"), &project).unwrap();
 
         let common = root
             .join("libs/a/common/Pakiet.rdza")
@@ -316,11 +314,13 @@ build {
             .unwrap();
 
         let package_a = result
-            .packages.iter()
+            .packages
+            .iter()
             .find(|item| item.manifest.ends_with("libs/a/Pakiet.rdza"))
             .unwrap();
         let package_b = result
-            .packages.iter()
+            .packages
+            .iter()
             .find(|item| item.manifest.ends_with("libs/b/Pakiet.rdza"))
             .unwrap();
 

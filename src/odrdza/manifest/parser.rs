@@ -32,6 +32,9 @@ fn check_blocks(document: &Document) -> Result<(), String> {
         "dependencies",
         "features",
         "profiles",
+        "package",
+        "application",
+        "requirements",
         "artifacts",
     ];
 
@@ -123,6 +126,41 @@ fn string_list(block: &Block, key: &str) -> Result<Vec<String>, String> {
             .collect(),
         Some(_) => Err(format!("property '{}.{}' must be a list", block.name, key)),
     }
+}
+
+fn read_package(block: Option<&Block>) -> Result<PackageMetadata, String> {
+    let Some(block) = block else {
+        return Ok(PackageMetadata::default());
+    };
+    check_keys(block, &["kind", "description"])?;
+    Ok(PackageMetadata {
+        kind: string_or_default(block, "kind", "library")?,
+        description: string_or_default(block, "description", "")?,
+    })
+}
+
+fn read_application(block: Option<&Block>) -> Result<Option<ApplicationMetadata>, String> {
+    let Some(block) = block else {
+        return Ok(None);
+    };
+    check_keys(block, &["bin", "entrypoint", "runtime"])?;
+    Ok(Some(ApplicationMetadata {
+        bin: optional_string(block, "bin")?,
+        entrypoint: optional_string(block, "entrypoint")?,
+        runtime: optional_string(block, "runtime")?,
+    }))
+}
+
+fn read_requirements(block: Option<&Block>) -> Result<SystemRequirements, String> {
+    let Some(block) = block else {
+        return Ok(SystemRequirements::default());
+    };
+    check_keys(block, &["tools", "libraries", "runtimes"])?;
+    Ok(SystemRequirements {
+        tools: string_list(block, "tools")?,
+        libraries: string_list(block, "libraries")?,
+        runtimes: string_list(block, "runtimes")?,
+    })
 }
 
 fn read_project(block: &Block) -> Result<ProjectInfo, String> {
@@ -222,18 +260,72 @@ fn read_artifacts(block: Option<&Block>) -> Result<Artifacts, String> {
 }
 
 fn read_profiles(block: Option<&Block>) -> Result<BTreeMap<String, Profile>, String> {
-    if let Some(block) = block {
-        if !block.assignments.is_empty() {
-            return Err(
-                "profile definitions require nested RDZA blocks; this syntax is not implemented yet"
-                    .into(),
-            );
-        }
+    let Some(block) = block else {
+        return Ok(BTreeMap::new());
+    };
+
+    if !block.assignments.is_empty() {
+        return Err("profiles block accepts named child blocks only".into());
     }
 
-    Ok(BTreeMap::new())
-}
+    let mut profiles = BTreeMap::new();
 
+    for profile_block in &block.children {
+        if !valid_name(&profile_block.name) {
+            return Err(format!("invalid profile name {}", profile_block.name));
+        }
+
+        if profiles.contains_key(&profile_block.name) {
+            return Err(format!("duplicate profile {}", profile_block.name));
+        }
+
+        if !profile_block.children.is_empty() {
+            return Err(format!(
+                "nested blocks are not supported inside profile {}",
+                profile_block.name
+            ));
+        }
+
+        check_keys(profile_block, &["optimization", "debug_symbols"])?;
+
+        let optimization = required_string(profile_block, "optimization")?;
+        if !matches!(
+            optimization.as_str(),
+            "0" | "1" | "2" | "3" | "s" | "z" | "debug" | "release"
+        ) {
+            return Err(format!(
+                "unsupported optimization level in profile {}",
+                profile_block.name
+            ));
+        }
+
+        let debug_symbols = match value(profile_block, "debug_symbols") {
+            Some(Value::Bool(value)) => *value,
+            Some(_) => {
+                return Err(format!(
+                    "debug_symbols in profile {} must be a boolean",
+                    profile_block.name
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "missing debug_symbols in profile {}",
+                    profile_block.name
+                ))
+            }
+        };
+
+        profiles.insert(
+            profile_block.name.clone(),
+            Profile {
+                optimization,
+                debug_symbols,
+            },
+        );
+    }
+
+    Ok(profiles)
+}
 fn from_document(document: Document) -> Result<Project, String> {
     check_blocks(&document)?;
 
@@ -251,6 +343,9 @@ fn from_document(document: Document) -> Result<Project, String> {
         features: read_features(find_block(&document, "features")?)?,
         profiles: read_profiles(find_block(&document, "profiles")?)?,
         artifacts: read_artifacts(find_block(&document, "artifacts")?)?,
+        package: read_package(find_block(&document, "package")?)?,
+        application: read_application(find_block(&document, "application")?)?,
+        requirements: read_requirements(find_block(&document, "requirements")?)?,
     };
 
     validate(&project)?;

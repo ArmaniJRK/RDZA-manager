@@ -1,4 +1,5 @@
 //! OdRdza: configurable build backend used alongside Cargo, CMake and Make.
+//! Deskryptor OdRdza.rdza jest w formacie COLA: bloki akcji z blokami step.
 #[path = "odrdza/backend/mod.rs"]
 mod backend;
 mod build_script;
@@ -12,10 +13,7 @@ mod language;
 mod manifest;
 #[path = "odrdza/planner/mod.rs"]
 mod planner;
-#[path = "odrdza/translation.rs"]
 mod translation;
-
-use serde::Deserialize;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -32,51 +30,97 @@ pub(crate) fn descriptor_path(root: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default)]
 struct Dependencies {
-    #[serde(default)]
     tools: Vec<String>,
-    #[serde(default)]
     libraries: Vec<String>,
     /// Commands that fetch/prepare language-specific dependencies.
-    #[serde(default)]
     steps: Vec<Step>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct Descriptor {
-    #[serde(default)]
     dependencies: Dependencies,
-    #[serde(default)]
     configure: Option<Plan>,
     build: Plan,
-    #[serde(default)]
     test: Option<Plan>,
-    #[serde(default)]
     check: Option<Plan>,
-    #[serde(default)]
     install: Option<Plan>,
-    #[serde(default)]
     package: Option<Plan>,
-    #[serde(default)]
     clean: Option<Plan>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default)]
 struct Plan {
-    #[serde(default)]
     steps: Vec<Step>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 struct Step {
     program: String,
-    #[serde(default)]
     args: Vec<String>,
-    #[serde(default)]
     cwd: Option<PathBuf>,
-    #[serde(default)]
     env: std::collections::BTreeMap<String, String>,
+}
+
+fn parse_step(block: &crate::format::Block, context: &str) -> Result<Step, String> {
+    let program = block
+        .get_str("program")
+        .ok_or_else(|| format!("{context} step.program is required"))?
+        .to_string();
+    let mut env = std::collections::BTreeMap::new();
+    if let Some(env_block) = block.child("env") {
+        for assignment in &env_block.assignments {
+            let value = assignment
+                .value
+                .as_str()
+                .ok_or_else(|| format!("{context} step env.{} must be a string", assignment.key))?;
+            env.insert(assignment.key.clone(), value.to_string());
+        }
+    }
+    Ok(Step {
+        program,
+        args: block.get_string_list("args").unwrap_or_default(),
+        cwd: block.get_str("cwd").map(PathBuf::from),
+        env,
+    })
+}
+
+fn parse_plan(block: &crate::format::Block, context: &str) -> Result<Plan, String> {
+    let mut steps = Vec::new();
+    for step in block.children_named("step") {
+        steps.push(parse_step(step, context)?);
+    }
+    Ok(Plan { steps })
+}
+
+fn parse_descriptor(source: &str) -> Result<Descriptor, String> {
+    let document = crate::format::parse(source).map_err(|e| format!("invalid descriptor: {e}"))?;
+    let dependencies = match document.block("dependencies") {
+        Some(block) => Dependencies {
+            tools: block.get_string_list("tools").unwrap_or_default(),
+            libraries: block.get_string_list("libraries").unwrap_or_default(),
+            steps: parse_plan(block, "dependencies")?.steps,
+        },
+        None => Dependencies::default(),
+    };
+    let plan = |name: &str| -> Result<Option<Plan>, String> {
+        match document.block(name) {
+            Some(block) => Ok(Some(parse_plan(block, name)?)),
+            None => Ok(None),
+        }
+    };
+    let build = plan("build")?.ok_or("descriptor must declare a build block")?;
+    Ok(Descriptor {
+        dependencies,
+        configure: plan("configure")?,
+        build,
+        test: plan("test")?,
+        check: plan("check")?,
+        install: plan("install")?,
+        package: plan("package")?,
+        clean: plan("clean")?,
+    })
 }
 
 fn read_descriptor(root: &Path) -> Result<Descriptor, String> {
@@ -85,7 +129,7 @@ fn read_descriptor(root: &Path) -> Result<Descriptor, String> {
     })?;
     let source =
         fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    toml::from_str(&source).map_err(|e| format!("invalid {}: {e}", path.display()))
+    parse_descriptor(&source).map_err(|e| format!("invalid {}: {e}", path.display()))
 }
 
 fn command_available(program: &str, cwd: &Path) -> bool {
@@ -334,6 +378,9 @@ fn selected_plan<'a>(descriptor: &'a Descriptor, action: &str) -> Result<&'a Pla
 
 /// Compatibility entry point used by the shared rdza build command.
 pub fn build(root: &Path, extra: &[String]) -> Result<(), String> {
+    if package_manifest_path(root).is_some() {
+        return executor::build_from_file(root).map(|_| ());
+    }
     run(root, "build", extra)
 }
 
@@ -353,19 +400,10 @@ pub fn actions() -> &'static [&'static str] {
         "package",
         "clean",
         "rebuild",
-        "native-build",
     ]
 }
 
 pub fn run(root: &Path, action: &str, extra: &[String]) -> Result<(), String> {
-    if action == "native-build" {
-        if !extra.is_empty() {
-            return Err("native-build does not accept extra arguments yet".into());
-        }
-        executor::build_from_file(root)?;
-        return Ok(());
-    }
-
     let descriptor = read_descriptor(root)?;
     if !actions().contains(&action) {
         return Err(format!(
@@ -431,31 +469,66 @@ mod tests {
         fs::write(
             dir.path().join(DESCRIPTOR),
             r#"
-[dependencies]
-tools = ["cargo", "pkg-config"]
-libraries = ["zlib"]
-steps = [{ program = "cargo", args = ["fetch"] }]
+dependencies {
+    tools = ["cargo", "pkg-config"]
+    libraries = ["zlib"]
+    step {
+        program = "cargo"
+        args = ["fetch"]
+    }
+}
 
-[configure]
-steps = [{ program = "cmake", args = ["-S", ".", "-B", "build"] }]
+configure {
+    step {
+        program = "cmake"
+        args = ["-S", ".", "-B", "build"]
+    }
+}
 
-[build]
-steps = [{ program = "cmake", args = ["--build", "build"] }]
+build {
+    step {
+        program = "cmake"
+        args = ["--build", "build"]
+        env {
+            MAKEFLAGS = "-j2"
+        }
+    }
+}
 
-[test]
-steps = [{ program = "ctest", args = ["--test-dir", "build"] }]
+test {
+    step {
+        program = "ctest"
+        args = ["--test-dir", "build"]
+    }
+}
 
-[check]
-steps = [{ program = "cargo", args = ["check"] }]
+check {
+    step {
+        program = "cargo"
+        args = ["check"]
+    }
+}
 
-[install]
-steps = [{ program = "cmake", args = ["--install", "build"] }]
+install {
+    step {
+        program = "cmake"
+        args = ["--install", "build"]
+    }
+}
 
-[package]
-steps = [{ program = "tar", args = ["-czf", "package.tar.gz", "build"] }]
+package {
+    step {
+        program = "tar"
+        args = ["-czf", "package.tar.gz", "build"]
+    }
+}
 
-[clean]
-steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }]
+clean {
+    step {
+        program = "cmake"
+        args = ["--build", "build", "--target", "clean"]
+    }
+}
 "#,
         )
         .unwrap();
@@ -464,6 +537,13 @@ steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }
         assert_eq!(descriptor.dependencies.libraries, vec!["zlib"]);
         assert_eq!(descriptor.dependencies.steps[0].args, vec!["fetch"]);
         assert_eq!(descriptor.configure.unwrap().steps[0].program, "cmake");
+        assert_eq!(
+            descriptor.build.steps[0]
+                .env
+                .get("MAKEFLAGS")
+                .map(String::as_str),
+            Some("-j2")
+        );
         assert_eq!(
             descriptor.test.unwrap().steps[0].args,
             vec!["--test-dir", "build"]
@@ -486,7 +566,11 @@ steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }
     #[test]
     fn rejects_missing_build_plan() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(DESCRIPTOR), "[dependencies]\ntools = []\n").unwrap();
+        fs::write(
+            dir.path().join(DESCRIPTOR),
+            "dependencies {\n    tools = []\n}\n",
+        )
+        .unwrap();
         assert!(read_descriptor(dir.path()).is_err());
     }
 
@@ -501,4 +585,11 @@ steps = [{ program = "cmake", args = ["--build", "build", "--target", "clean"] }
         let dir = tempfile::tempdir().unwrap();
         assert!(step_cwd(dir.path(), &step).is_err());
     }
+}
+
+pub(crate) fn package_manifest_path(root: &Path) -> Option<PathBuf> {
+    ["Project.rdza", "Project.rdz", "Project.rsni"]
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
 }

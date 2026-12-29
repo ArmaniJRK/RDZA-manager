@@ -248,10 +248,14 @@ pub fn compile_rust_rlib(
             entry.display()
         ));
     }
-    if crate_name.is_empty()
+    if !crate_name
+        .chars()
+        .next()
+        .map(|c| c == '_' || c.is_ascii_alphabetic())
+        .unwrap_or(false)
         || !crate_name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            .chars()
+            .all(|c| c == '_' || c.is_ascii_alphanumeric())
     {
         return Err(format!("invalid Rust crate name: {crate_name}"));
     }
