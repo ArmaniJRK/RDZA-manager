@@ -30,6 +30,8 @@ fn check_blocks(document: &Document) -> Result<(), String> {
         "build",
         "sources",
         "dependencies",
+        "build-script",
+        "build-dependencies",
         "features",
         "profiles",
         "package",
@@ -269,6 +271,21 @@ fn read_dependencies(block: Option<&Block>) -> Result<Dependencies, String> {
     })
 }
 
+fn read_build_script(block: Option<&Block>) -> Result<Option<BuildScriptConfig>, String> {
+    let Some(block) = block else { return Ok(None); };
+    check_keys(block, &["entry"])?;
+    Ok(Some(BuildScriptConfig { entry: required_string(block, "entry")? }))
+}
+
+fn read_build_dependencies(block: Option<&Block>) -> Result<BuildDependencies, String> {
+    let Some(block) = block else { return Ok(BuildDependencies::default()); };
+    check_keys(block, &["registry", "local"])?;
+    Ok(BuildDependencies {
+        registry: string_list(block, "registry")?,
+        local: string_list(block, "local")?,
+    })
+}
+
 fn read_features(block: Option<&Block>) -> Result<Features, String> {
     let Some(block) = block else {
         return Ok(Features::default());
@@ -374,6 +391,8 @@ fn from_document(document: Document) -> Result<Project, String> {
         build: read_build(build_block)?,
         sources: read_sources(find_block(&document, "sources")?)?,
         dependencies: read_dependencies(find_block(&document, "dependencies")?)?,
+        build_script: read_build_script(find_block(&document, "build-script")?)?,
+        build_dependencies: read_build_dependencies(find_block(&document, "build-dependencies")?)?,
         features: read_features(find_block(&document, "features")?)?,
         profiles: read_profiles(find_block(&document, "profiles")?)?,
         artifacts: read_artifacts(find_block(&document, "artifacts")?)?,
