@@ -506,4 +506,64 @@ rust = ["src/lib.rs"]
     }
 
 
+
+    #[test]
+    fn planner_includes_resolved_local_dependency_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::create_dir_all(root.join("libs/math/src")).unwrap();
+        std::fs::write(root.join("libs/math/src/lib.rs"), "pub fn value() {}").unwrap();
+
+        std::fs::write(
+            root.join("Project.rdza"),
+            r#"
+project {
+    name = "root-app"
+    version = "2026"
+    language = "rust"
+}
+build {
+    type = "executable"
+    entry = "src/main.rs"
+    output = "root_app"
+}
+sources {
+    rust = ["src/**/*.rs"]
+}
+dependencies {
+    local = ["libs/math"]
+}
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("libs/math/Project.rdza"),
+            r#"
+project {
+    name = "math"
+    version = "2026"
+    language = "rust"
+}
+build {
+    type = "library"
+    entry = "src/lib.rs"
+    output = "math"
+}
+sources {
+    rust = ["src/**/*.rs"]
+}
+"#,
+        )
+        .unwrap();
+
+        let project = manifest::parse_file(&root.join("Project.rdza")).unwrap();
+        let plan = create(root, &project).unwrap();
+        let graph = plan.local_dependencies.as_ref().unwrap();
+        assert_eq!(graph.packages.len(), 1);
+        assert_eq!(graph.packages[0].name, "math");
+    }
+
+
 }
