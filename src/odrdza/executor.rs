@@ -252,6 +252,27 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
 
     let edition = project.project.edition.as_deref().unwrap_or("2021");
     let optimization = project.build.optimization.as_str();
+
+    // Build scripts execute on the host and complete before target compilation.
+    let build_script_output = if let Some(script) = &project.build_script {
+        let entry = project_input(root, &script.entry)?;
+        eprintln!("[OdRdza] rustc host build script: {}", script.entry);
+        let output = super::build_script::run(
+            root,
+            &tools.rustc,
+            &entry,
+            edition,
+            optimization,
+            &project.project.name,
+            &project.project.version,
+        )?;
+        for warning in &output.warnings {
+            eprintln!("[OdRdza] build.rs warning: {warning}");
+        }
+        Some(output)
+    } else {
+        None
+    };
     let (mut rust_dependencies, mut rust_library_paths) = compile_local_rust_dependencies(
         root,
         project,
@@ -264,6 +285,7 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
         compile_registry_rust_dependencies(root, project, &target, &tools, edition)?;
     rust_dependencies.extend(registry_dependencies);
     rust_library_paths.extend(registry_library_paths);
+    let _build_script_directives = build_script_output;
     let mut c_objects = Vec::new();
 
     for task in &plan.tasks {
