@@ -304,6 +304,23 @@ pub fn build(root: &Path, project: &Project) -> Result<PathBuf, String> {
                 )?;
             }
 
+            TaskKind::BuildRustProcMacro => {
+                let entry = project_input(root, &task.input)?;
+                let output = root.join(&task.output);
+                let crate_name = rust_crate_name(&project.build.output)?;
+                eprintln!("[OdRdza] rustc host proc-macro: {}", task.input);
+                backend::compile::compile_rust_proc_macro_host(
+                    &entry,
+                    &output,
+                    &crate_name,
+                    &tools,
+                    edition,
+                    optimization,
+                    &rust_dependencies,
+                    &rust_library_paths,
+                )?;
+            }
+
             TaskKind::BuildRustStaticLibrary => {
                 let entry = project_input(root, &task.input)?;
                 let output = root.join(&task.output);
